@@ -9,10 +9,10 @@ const SCHEMAS = {
       { key: 'tribalOrigin', label: 'الأصل القبلي', type: 'text', box: 'المعلومات الشخصية والأصل' },
 
       { key: 'birthDate', label: 'تاريخ الميلاد', type: 'date', required: true, box: 'الميلاد ومكان الميلاد' },
-      { key: 'birthGovernorate', label: 'المحافظة / المدينة', type: 'text', half: true, box: 'الميلاد ومكان الميلاد' },
-      { key: 'birthDirectorate', label: 'المديرية', type: 'text', half: true, box: 'الميلاد ومكان الميلاد' },
-      { key: 'birthSubdistrict', label: 'العزلة', type: 'text', half: true, box: 'الميلاد ومكان الميلاد' },
-      { key: 'birthVillage', label: 'القرية', type: 'text', half: true, box: 'الميلاد ومكان الميلاد' },
+      { key: 'birthGovernorate', label: 'المحافظة / المدينة', type: 'text', half: true, hideLabel: true, gridLabel: 'مكان الميلاد', placeholder: 'المحافظة / المدينة', box: 'الميلاد ومكان الميلاد' },
+      { key: 'birthDirectorate', label: 'المديرية', type: 'text', half: true, hideLabel: true, placeholder: 'المديرية', box: 'الميلاد ومكان الميلاد' },
+      { key: 'birthSubdistrict', label: 'العزلة', type: 'text', half: true, hideLabel: true, placeholder: 'العزلة', box: 'الميلاد ومكان الميلاد' },
+      { key: 'birthVillage', label: 'القرية', type: 'text', half: true, hideLabel: true, placeholder: 'القرية', box: 'الميلاد ومكان الميلاد' },
 
       { key: 'gender', label: 'الجنس', type: 'select', options: ['ذكر', 'أنثى'], box: 'الجنسية والتواصل' },
       { key: 'nationalities', label: 'الجنسية', type: 'list', itemType: 'text', placeholder: 'الجنسية', addLabel: 'إضافة جنسية', box: 'الجنسية والتواصل' },

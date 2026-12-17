@@ -119,6 +119,15 @@
     mark { background: var(--orange); color: var(--white); padding: 0 2px; border-radius: 3px; }
     .card-section-badge { display: inline-block; background: var(--bg); color: var(--blue-dark); font-size: 11px; padding: 2px 8px; border-radius: 10px; margin-bottom: 6px; font-weight: 600; }
 
+    /* حقول السفر الديناميكية */
+    .travels-container { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+    .travel-row { border: 1.5px solid var(--border); border-radius: 8px; padding: 10px; background: var(--bg); }
+    .travel-row-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--blue-dark); }
+    .travel-remove { background: transparent; border: none; color: var(--red); font-size: 16px; padding: 2px 6px; border-radius: 6px; }
+    .travel-row .form-control { margin-bottom: 8px; }
+    .travel-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    .travel-dates label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+
     .print-area { display: none; }
     @media print {
       body { background: #fff !important; color: #000 !important; }
@@ -246,6 +255,7 @@
         icon: '📁',
         fields: [
           { key: 'fullName', label: 'الاسم الكامل', type: 'text', required: true, placeholder: 'الاسم الرباعي' },
+          { key: 'tribalOrigin', label: 'الأصل القبلي', type: 'text' },
           { key: 'birthDate', label: 'تاريخ الميلاد', type: 'date', required: true },
           { key: 'birthPlace', label: 'مكان الميلاد', type: 'text' },
           { key: 'gender', label: 'الجنس', type: 'select', options: ['ذكر', 'أنثى'] },
@@ -259,9 +269,9 @@
           { key: 'qualification', label: 'المؤهل الدراسي', type: 'text' },
           { key: 'institution', label: 'الجهة التعليمية', type: 'text' },
           { key: 'specialization', label: 'التخصص', type: 'text' },
-          { key: 'studyYears', label: 'سنوات الدراسة / سنة التخرج', type: 'text' },
+          { key: 'graduationYear', label: 'سنة التخرج', type: 'text' },
           { key: 'grade', label: 'التقدير', type: 'text' },
-          { key: 'studyCountry', label: 'دولة الدراسة', type: 'text' },
+          { key: 'travels', label: 'الدول التي سافرت إليها', type: 'travels' },
           { key: 'company', label: 'جهة العمل', type: 'text' },
           { key: 'position', label: 'المسمى الوظيفي', type: 'text' },
           { key: 'joinDate', label: 'تاريخ الانضمام للعمل', type: 'date' },
@@ -608,12 +618,31 @@
         this.renderSection();
       },
 
+      isFieldFilled(field, record) {
+        const v = record.data[field.key];
+        if (field.type === 'travels') return Array.isArray(v) && v.length > 0;
+        return v !== undefined && v !== null && String(v).trim() !== '';
+      },
+
+      getDisplayValue(field, record) {
+        const v = record.data[field.key];
+        if (field.type === 'travels') {
+          if (!Array.isArray(v) || v.length === 0) return '';
+          return v.map(t => {
+            const parts = [];
+            if (t.country) parts.push(t.country);
+            if (t.visitDate || t.returnDate) parts.push(`الزيارة: ${t.visitDate || '—'} / العودة: ${t.returnDate || '—'}`);
+            if (t.reason) parts.push(`السبب: ${t.reason}`);
+            return parts.join(' - ');
+          }).join(' | ');
+        }
+        if (v === undefined || v === null) return '';
+        return String(v).trim();
+      },
+
       computePercent(schema, record) {
         const total = schema.fields.length;
-        const filled = schema.fields.filter(f => {
-          const v = record.data[f.key];
-          return v !== undefined && v !== null && String(v).trim() !== '';
-        }).length;
+        const filled = schema.fields.filter(f => this.isFieldFilled(f, record)).length;
         return total ? Math.round((filled / total) * 100) : 100;
       },
 
@@ -626,10 +655,7 @@
         const complete = percents.filter(p => p === 100).length;
         const incomplete = total - complete;
         const totalFieldsAll = schema.fields.length * total;
-        const filledAll = records.reduce((sum, r) => sum + schema.fields.filter(f => {
-          const v = r.data[f.key];
-          return v !== undefined && v !== null && String(v).trim() !== '';
-        }).length, 0);
+        const filledAll = records.reduce((sum, r) => sum + schema.fields.filter(f => this.isFieldFilled(f, r)).length, 0);
         const overallPercent = totalFieldsAll ? Math.round((filledAll / totalFieldsAll) * 100) : 0;
         bar.innerHTML = `
           <div class="stat-card blue"><span class="stat-value">${total}</span><span class="stat-label">إجمالي السجلات</span></div>
@@ -680,7 +706,9 @@
         const title = record.data[primary.key] || 'سجل بدون عنوان';
         const percent = this.computePercent(schema, record);
         const isComplete = percent === 100;
-        const previewFields = schema.fields.filter(f => !f.sensitive && f.key !== primary.key && record.data[f.key] !== undefined && record.data[f.key] !== null && String(record.data[f.key]).trim() !== '').slice(0, 3);
+        const previewFields = schema.fields
+          .filter(f => !f.sensitive && f.key !== primary.key && this.isFieldFilled(f, record))
+          .slice(0, 3);
         return `
           <div class="record-card ${isComplete ? 'complete' : ''}" data-id="${record.id}">
             <div class="card-header">
@@ -692,7 +720,7 @@
               </div>
             </div>
             <div class="card-body">
-              ${previewFields.map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.esc(String(record.data[f.key]))}</div>`).join('')}
+              ${previewFields.map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.esc(this.getDisplayValue(f, record))}</div>`).join('')}
             </div>
             <div class="card-footer">
               <div class="completion-bar"><div class="completion-fill" style="width:${percent}%"></div></div>
@@ -708,7 +736,11 @@
         const results = [];
         Object.values(SCHEMAS).forEach(schema => {
           Storage.getAll(schema.id).forEach(rec => {
-            const matches = schema.fields.filter(f => !f.sensitive && rec.data[f.key] && String(rec.data[f.key]).toLowerCase().includes(q));
+            const matches = schema.fields.filter(f => {
+              if (f.sensitive) return false;
+              const text = this.getDisplayValue(f, rec);
+              return text && text.toLowerCase().includes(q);
+            });
             if (matches.length > 0) results.push({ schema, record: rec, matches });
           });
         });
@@ -721,7 +753,7 @@
           const { schema, record, matches } = r;
           const primary = schema.fields.find(f => f.required) || schema.fields[0];
           const title = record.data[primary.key] || 'سجل';
-          return `<div class="record-card" data-section="${schema.id}" data-id="${record.id}"><div class="card-section-badge">${schema.icon} ${schema.title}</div><h3 class="card-title">${this.esc(title)}</h3><div class="card-body">${matches.slice(0, 3).map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.highlight(String(record.data[f.key]), query)}</div>`).join('')}</div></div>`;
+          return `<div class="record-card" data-section="${schema.id}" data-id="${record.id}"><div class="card-section-badge">${schema.icon} ${schema.title}</div><h3 class="card-title">${this.esc(title)}</h3><div class="card-body">${matches.slice(0, 3).map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.highlight(this.getDisplayValue(f, record), query)}</div>`).join('')}</div></div>`;
         }).join('');
         container.querySelectorAll('.record-card').forEach(card => {
           card.addEventListener('click', () => {
@@ -741,7 +773,8 @@
         const data = {};
         if (record) {
           for (const f of schema.fields) {
-            let val = record.data[f.key] ?? '';
+            let val = record.data[f.key];
+            if (val === undefined || val === null) val = '';
             if (f.sensitive && typeof val === 'string' && val.startsWith('ENC:')) {
               try { val = await CryptoAuth.decryptText(val); } catch (e) { val = ''; }
             }
@@ -752,14 +785,27 @@
         document.getElementById('modalSection').textContent = schema.title;
         const form = document.getElementById('dynamicForm');
         form.innerHTML = schema.fields.map(f => this.renderField(f, data[f.key])).join('');
+        const travelsField = schema.fields.find(f => f.type === 'travels');
+        if (travelsField) {
+          this.setupTravels(Array.isArray(data[travelsField.key]) ? data[travelsField.key] : []);
+        }
         document.getElementById('formModal').classList.add('open');
-        setTimeout(() => { const first = form.querySelector('input, select, textarea'); if (first) first.focus(); }, 100);
+        setTimeout(() => { const first = form.querySelector('input, select, textarea'); if (first && first.type !== 'hidden') first.focus(); }, 100);
       },
 
       renderField(field, value = '') {
         const req = field.required ? '<span class="required">*</span>' : '';
         const val = value ?? '';
         const label = `<label class="form-label">${field.label}${req}</label>`;
+
+        if (field.type === 'travels') {
+          return `<div class="form-group">
+            ${label}
+            <div class="travels-container" id="travelsContainer"></div>
+            <button type="button" class="btn btn-outline btn-block" id="btnAddTravel">➕ إضافة دولة أخرى</button>
+          </div>`;
+        }
+
         if (field.type === 'textarea') {
           return `<div class="form-group">${label}<textarea class="form-control" name="${field.key}" rows="3" placeholder="${field.placeholder || ''}">${this.esc(String(val))}</textarea></div>`;
         }
@@ -769,15 +815,90 @@
         return `<div class="form-group">${label}<input class="form-control" type="${field.type}" name="${field.key}" value="${this.esc(String(val))}" placeholder="${field.placeholder || ''}"></div>`;
       },
 
+      travelRowHtml(item = {}) {
+        return `<div class="travel-row">
+          <div class="travel-row-header">
+            <span>الدولة <span class="travel-number"></span></span>
+            <button type="button" class="travel-remove" title="حذف الدولة">🗑️</button>
+          </div>
+          <input class="form-control" data-travel="country" placeholder="اسم الدولة" value="${this.esc(String(item.country || ''))}">
+          <div class="travel-dates">
+            <div>
+              <label>تاريخ الزيارة</label>
+              <input class="form-control" type="date" data-travel="visitDate" value="${this.esc(String(item.visitDate || ''))}">
+            </div>
+            <div>
+              <label>تاريخ العودة</label>
+              <input class="form-control" type="date" data-travel="returnDate" value="${this.esc(String(item.returnDate || ''))}">
+            </div>
+          </div>
+          <input class="form-control" data-travel="reason" placeholder="سبب الزيارة" value="${this.esc(String(item.reason || ''))}">
+        </div>`;
+      },
+
+      setupTravels(list = []) {
+        const container = document.getElementById('travelsContainer');
+        const addBtn = document.getElementById('btnAddTravel');
+        if (!container || !addBtn) return;
+
+        const renderList = (items) => {
+          const arr = (items && items.length) ? items : [{}];
+          container.innerHTML = arr.map(it => this.travelRowHtml(it)).join('');
+          this.renumberTravels();
+        };
+
+        container.addEventListener('click', (e) => {
+          if (e.target.closest('.travel-remove')) {
+            const row = e.target.closest('.travel-row');
+            if (row) { row.remove(); this.renumberTravels(); }
+          }
+        });
+
+        addBtn.addEventListener('click', () => {
+          container.insertAdjacentHTML('beforeend', this.travelRowHtml({}));
+          this.renumberTravels();
+        });
+
+        renderList(Array.isArray(list) ? list : []);
+      },
+
+      renumberTravels() {
+        document.querySelectorAll('#travelsContainer .travel-row').forEach((row, i) => {
+          const n = row.querySelector('.travel-number');
+          if (n) n.textContent = (i + 1);
+        });
+      },
+
+      collectTravels() {
+        const rows = document.querySelectorAll('#travelsContainer .travel-row');
+        const out = [];
+        rows.forEach(row => {
+          const country = (row.querySelector('[data-travel="country"]')?.value || '').trim();
+          const visitDate = (row.querySelector('[data-travel="visitDate"]')?.value || '').trim();
+          const returnDate = (row.querySelector('[data-travel="returnDate"]')?.value || '').trim();
+          const reason = (row.querySelector('[data-travel="reason"]')?.value || '').trim();
+          if (country || visitDate || returnDate || reason) {
+            out.push({ country, visitDate, returnDate, reason });
+          }
+        });
+        return out;
+      },
+
       async saveForm() {
         const schema = SCHEMAS[this.currentSection];
         const form = document.getElementById('dynamicForm');
         const data = {};
         let valid = true;
         schema.fields.forEach(f => {
+          if (f.type === 'travels') {
+            data[f.key] = this.collectTravels();
+            return;
+          }
           const input = form.querySelector(`[name="${f.key}"]`);
+          if (!input) return;
           const value = input.value.trim();
-          if (f.required && !value) { valid = false; input.classList.add('error'); } else input.classList.remove('error');
+          if (f.required && !value) { valid = false; input.classList.add('error'); }
+          else input.classList.remove('error');
           data[f.key] = value;
         });
         if (!valid) { alert('يرجى ملء الحقول المطلوبة (المُعلّمة بـ *)'); return; }
@@ -787,7 +908,9 @@
         btnSave.textContent = 'جاري الحفظ...';
         try {
           for (const f of schema.fields) {
-            if (f.sensitive && data[f.key] !== '') data[f.key] = await CryptoAuth.encryptText(data[f.key]);
+            if (f.sensitive && typeof data[f.key] === 'string' && data[f.key] !== '') {
+              data[f.key] = await CryptoAuth.encryptText(data[f.key]);
+            }
           }
           if (this.currentEditingId) await Storage.update(this.currentSection, this.currentEditingId, data);
           else await Storage.add(this.currentSection, data);
@@ -866,9 +989,20 @@
           const primary = schema.fields.find(f => f.required) || schema.fields[0];
           const title = rec.data[primary.key] || 'سجل بدون عنوان';
           const rows = schema.fields.map(f => {
-            const v = rec.data[f.key];
-            let display = (v !== undefined && v !== null && String(v).trim() !== '') ? this.esc(String(v)) : '—';
-            if (f.sensitive && typeof v === 'string' && v.startsWith('ENC:')) display = '(مشفر)';
+            let display = '—';
+            if (f.sensitive && typeof rec.data[f.key] === 'string' && rec.data[f.key].startsWith('ENC:')) {
+              display = '(مشفر)';
+            } else if (f.type === 'travels') {
+              const arr = rec.data[f.key];
+              if (Array.isArray(arr) && arr.length) {
+                display = arr.map((t, i) => `<div style="margin-bottom:4px">${i + 1}) ${this.esc(t.country || '—')} — الزيارة: ${this.esc(t.visitDate || '—')} — العودة: ${this.esc(t.returnDate || '—')} — السبب: ${this.esc(t.reason || '—')}</div>`).join('');
+              } else {
+                display = '—';
+              }
+            } else {
+              const v = rec.data[f.key];
+              display = (v !== undefined && v !== null && String(v).trim() !== '') ? this.esc(String(v)) : '—';
+            }
             return `<tr><td>${this.esc(f.label)}</td><td>${display}</td></tr>`;
           }).join('');
           return `<div class="print-record"><div class="print-header"><h1>PersonalFilesManager</h1><p>${this.esc(schema.title)} — ${this.esc(title)}</p><p>تاريخ التصدير: ${this.esc(dateStr)}</p></div><table class="print-table">${rows}</table><div class="print-footer">نظام إدارة الملفات الشخصية والتوثيق الإلكتروني</div></div>`;

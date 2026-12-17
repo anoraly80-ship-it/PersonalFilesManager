@@ -1,429 +1,399 @@
-const App = {
-  currentSection: 'personal',
-  currentEditingId: null,
-  _appStarted: false,
-
-  async initLock() {
-    await Storage.init();
-
-    const lockScreen = document.getElementById('lockScreen');
-    const setupFields = document.getElementById('lockSetupFields');
-    const loginInput = document.getElementById('loginPassword');
-    const btn = document.getElementById('btnUnlock');
-    const resetBtn = document.getElementById('btnResetLock');
-    const err = document.getElementById('lockError');
-    const sub = document.getElementById('lockSubtitle');
-
-    const hasAuth = CryptoAuth.hasAuth();
-
-    if (hasAuth) {
-      setupFields.style.display = 'none';
-      loginInput.style.display = '';
-      resetBtn.style.display = '';
-      sub.textContent = 'أدخل كلمة المرور للدخول إلى ملفاتك';
-      btn.textContent = 'فتح التطبيق';
-    } else {
-      setupFields.style.display = '';
-      loginInput.style.display = 'none';
-      resetBtn.style.display = 'none';
-      sub.textContent = 'أنشئ كلمة مرور لحماية ملفاتك (لا تنساها)';
-      btn.textContent = 'إنشاء وحماية التطبيق';
-    }
-
-    lockScreen.classList.add('open');
-
-    resetBtn.onclick = async () => {
-      if (!confirm('سيتم مسح كلمة المرور الحالية. الحقول المشفّرة سابقاً لن تُقرأ إلا إذا كانت فارغة. متابعة؟')) return;
-      await CryptoAuth.reset();
-      location.reload();
-    };
-
-    btn.onclick = async () => {
-      err.textContent = '';
-      try {
-        btn.disabled = true;
-        if (CryptoAuth.hasAuth()) {
-          const pwd = loginInput.value.trim();
-          if (!pwd) throw new Error('أدخل كلمة المرور');
-          btn.textContent = 'جاري التحقق...';
-          await CryptoAuth.login(pwd);
-        } else {
-          const p1 = document.getElementById('newPassword').value.trim();
-          const p2 = document.getElementById('confirmPassword').value.trim();
-          if (p1.length < 4) throw new Error('كلمة المرور يجب أن تكون 4 أحرف على الأقل');
-          if (p1 !== p2) throw new Error('كلمتا المرور غير متطابقتين');
-          btn.textContent = 'جاري الإعداد...';
-          await CryptoAuth.setup(p1);
-        }
-
-        lockScreen.classList.remove('open');
-        btn.disabled = false;
-        if (!this._appStarted) {
-          this._appStarted = true;
-          this.startApp();
-        }
-      } catch (e) {
-        btn.disabled = false;
-        btn.textContent = CryptoAuth.hasAuth() ? 'فتح التطبيق' : 'إنشاء وحماية التطبيق';
-        err.textContent = e.message || 'حدث خطأ';
-      }
-    };
-  },
-
-  startApp() {
-    this.renderSidebar();
-    this.showSection('personal');
-    this.bindEvents();
-  },
-
-  renderSidebar() {
-    const nav = document.getElementById('sectionsNav');
-    nav.innerHTML = Object.values(SCHEMAS).map(s => `
-      <button class="nav-item" data-section="${s.id}">
-        <span class="nav-icon">${s.icon}</span>
-        <span class="nav-label">${s.title}</span>
-        <span class="nav-count" id="count_${s.id}">0</span>
-      </button>
-    `).join('');
-
-    nav.querySelectorAll('.nav-item').forEach(btn => {
-      btn.addEventListener('click', () => this.showSection(btn.dataset.section));
-    });
-  },
-
-  bindEvents() {
-    document.getElementById('btnAdd').addEventListener('click', () => this.openForm());
-    document.getElementById('btnSaveForm').addEventListener('click', () => this.saveForm());
-    document.getElementById('btnCancelForm').addEventListener('click', () => this.closeForm());
-    document.getElementById('btnCloseModal').addEventListener('click', () => this.closeForm());
-    document.getElementById('btnPrintAll').addEventListener('click', () => this.exportPDF());
-
-    document.getElementById('formModal').addEventListener('click', (e) => {
-      if (e.target.id === 'formModal') this.closeForm();
-    });
-
-    document.getElementById('searchInput').addEventListener('input', () => this.renderSection());
-    document.getElementById('btnBackup').addEventListener('click', () => this.backup());
-    document.getElementById('btnRestore').addEventListener('click', () => this.restore());
-
-    document.getElementById('btnLock').addEventListener('click', () => {
-      if (confirm('سيتم قفل التطبيق. متابعة؟')) location.reload();
-    });
-  },
-
-  showSection(id) {
-    this.currentSection = id;
-    document.getElementById('searchInput').value = '';
-    document.querySelectorAll('.nav-item').forEach(b =>
-      b.classList.toggle('active', b.dataset.section === id));
-    this.renderSection();
-  },
-
-  computePercent(schema, record) {
-    const total = schema.fields.length;
-    const filled = schema.fields.filter(f => {
-      const v = record.data[f.key];
-      return v !== undefined && v !== null && String(v).trim() !== '';
-    }).length;
-    return total ? Math.round((filled / total) * 100) : 100;
-  },
-
-  renderStats(schema, records) {
-    const bar = document.getElementById('statsBar');
-    if (!records.length) { bar.innerHTML = ''; return; }
-
-    const total = records.length;
-    const percents = records.map(r => this.computePercent(schema, r));
-    const avg = Math.round(percents.reduce((a, b) => a + b, 0) / total);
-    const complete = percents.filter(p => p === 100).length;
-    const incomplete = total - complete;
-
-    const totalFieldsAll = schema.fields.length * total;
-    const filledAll = records.reduce((sum, r) =>
-      sum + schema.fields.filter(f => {
-        const v = r.data[f.key];
-        return v !== undefined && v !== null && String(v).trim() !== '';
-      }).length, 0);
-    const overallPercent = totalFieldsAll
-      ? Math.round((filledAll / totalFieldsAll) * 100)
-      : 0;
-
-    bar.innerHTML = `
-      <div class="stat-card blue">
-        <span class="stat-value">${total}</span>
-        <span class="stat-label">إجمالي السجلات</span>
-      </div>
-      <div class="stat-card">
-        <span class="stat-value">${avg}%</span>
-        <span class="stat-label">متوسط اكتمال السجل</span>
-      </div>
-      <div class="stat-card green">
-        <span class="stat-value">${complete}</span>
-        <span class="stat-label">سجلات مكتملة 100%</span>
-      </div>
-      <div class="stat-card red">
-        <span class="stat-value">${incomplete}</span>
-        <span class="stat-label">سجلات ناقصة</span>
-      </div>
-      <div class="stat-card blue">
-        <span class="stat-value">${overallPercent}%</span>
-        <span class="stat-label">نسبة اكتمال البيانات الكلية</span>
-      </div>
-    `;
-  },
-
-  renderSection() {
-    const query = document.getElementById('searchInput').value.trim();
-    const btnAdd = document.getElementById('btnAdd');
-    const btnPrintAll = document.getElementById('btnPrintAll');
-    btnAdd.style.display = query ? 'none' : '';
-    btnPrintAll.style.display = query ? 'none' : '';
-
-    if (query) {
-      document.getElementById('statsBar').innerHTML = '';
-      this.renderSearchResults(query);
-      return;
-    }
-
-    const schema = SCHEMAS[this.currentSection];
-    const records = Storage.getAll(this.currentSection);
-
-    document.getElementById('sectionTitle').textContent = schema.title;
-    document.getElementById('sectionIcon').textContent = schema.icon;
-    this.updateCounts();
-    this.renderStats(schema, records);
-
-    const container = document.getElementById('recordsList');
-
-    if (records.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">📭</div>
-          <p>لا توجد سجلات في هذا القسم بعد</p>
-          <button class="btn btn-primary" id="emptyAddBtn">➕ إضافة أول سجل</button>
-        </div>`;
-      document.getElementById('emptyAddBtn')
-        .addEventListener('click', () => this.openForm());
-      return;
-    }
-
-    container.innerHTML = records.map(rec => this.renderRecordCard(schema, rec)).join('');
-
-    container.querySelectorAll('.record-card').forEach(card => {
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.card-action')) return;
-        this.openForm(card.dataset.id);
-      });
-    });
-    container.querySelectorAll('.btn-edit').forEach(b => {
-      b.addEventListener('click', (e) => { e.stopPropagation(); this.openForm(b.dataset.id); });
-    });
-    container.querySelectorAll('.btn-print').forEach(b => {
-      b.addEventListener('click', (e) => { e.stopPropagation(); this.exportPDF(b.dataset.id); });
-    });
-    container.querySelectorAll('.btn-delete').forEach(b => {
-      b.addEventListener('click', (e) => { e.stopPropagation(); this.confirmDelete(b.dataset.id); });
-    });
-  },
-
-  renderRecordCard(schema, record) {
-    const primary = schema.fields.find(f => f.required) || schema.fields[0];
-    const title = record.data[primary.key] || 'سجل بدون عنوان';
-    const percent = this.computePercent(schema, record);
-    const isComplete = percent === 100;
-
-    const previewFields = schema.fields
-      .filter(f => !f.sensitive && f.key !== primary.key &&
-        record.data[f.key] !== undefined && record.data[f.key] !== null &&
-        String(record.data[f.key]).trim() !== '')
-      .slice(0, 3);
-
-    return `
-      <div class="record-card ${isComplete ? 'complete' : ''}" data-id="${record.id}">
-        <div class="card-header">
-          <h3 class="card-title">${this.esc(title)}</h3>
-          <div class="card-actions">
-            <button class="card-action btn-print" data-id="${record.id}" title="طباعة / PDF">🖨️</button>
-            <button class="card-action btn-edit" data-id="${record.id}" title="تعديل">✏️</button>
-            <button class="card-action btn-delete" data-id="${record.id}" title="حذف">🗑️</button>
-          </div>
-        </div>
-        <div class="card-body">
-          ${previewFields.map(f => `
-            <div class="preview-row">
-              <span class="preview-label">${f.label}:</span>
-              ${this.esc(String(record.data[f.key]))}
-            </div>`).join('')}
-        </div>
-        <div class="card-footer">
-          <div class="completion-bar">
-            <div class="completion-fill" style="width:${percent}%"></div>
-          </div>
-          <span class="completion-text">${percent}%</span>
-        </div>
-      </div>`;
-  },
-
-  renderSearchResults(query) {
-    document.getElementById('sectionTitle').textContent = `نتائج البحث: "${query}"`;
-    document.getElementById('sectionIcon').textContent = '🔍';
-
-    const q = query.toLowerCase();
-    const results = [];
-
-    Object.values(SCHEMAS).forEach(schema => {
-      Storage.getAll(schema.id).forEach(rec => {
-        const matches = schema.fields.filter(f =>
-          !f.sensitive && rec.data[f.key] &&
-          String(rec.data[f.key]).toLowerCase().includes(q)
-        );
-        if (matches.length > 0) results.push({ schema, record: rec, matches });
-      });
-    });
-
-    const container = document.getElementById('recordsList');
-
-    if (results.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🔍</div>
-          <p>لا توجد نتائج مطابقة لـ "${this.esc(query)}"</p>
-        </div>`;
-      return;
-    }
-
-    container.innerHTML = results.map(r => {
-      const { schema, record, matches } = r;
-      const primary = schema.fields.find(f => f.required) || schema.fields[0];
-      const title = record.data[primary.key] || 'سجل';
-
-      return `
-        <div class="record-card" data-section="${schema.id}" data-id="${record.id}">
-          <div class="card-section-badge">${schema.icon} ${schema.title}</div>
-          <h3 class="card-title">${this.esc(title)}</h3>
-          <div class="card-body">
-            ${matches.slice(0, 3).map(f => `
-              <div class="preview-row">
-                <span class="preview-label">${f.label}:</span>
-                ${this.highlight(String(record.data[f.key]), query)}
-              </div>`).join('')}
-          </div>
-        </div>`;
-    }).join('');
-
-    container.querySelectorAll('.record-card').forEach(card => {
-      card.addEventListener('click', () => {
-        const sec = card.dataset.section;
-        const id = card.dataset.id;
-        document.getElementById('searchInput').value = '';
-        this.showSection(sec);
-        this.openForm(id);
-      });
-    });
-  },
-
-  async openForm(id = null) {
+Object.assign(App, {
+  renderFormWithData(data, id) {
     const schema = SCHEMAS[this.currentSection];
     this.currentEditingId = id;
-    const record = id ? Storage.get(this.currentSection, id) : null;
-
-    const data = {};
-    if (record) {
-      for (const f of schema.fields) {
-        let val = record.data[f.key] ?? '';
-        if (f.sensitive && typeof val === 'string' && val.startsWith('ENC:')) {
-          try {
-            val = await CryptoAuth.decryptText(val);
-          } catch (e) {
-            val = '';
-            console.error('تعذر فك تشفير الحقل:', f.key, e);
-          }
-        }
-        data[f.key] = val;
-      }
-    }
-
     document.getElementById('modalTitle').textContent = id ? 'تعديل السجل' : 'إضافة سجل جديد';
     document.getElementById('modalSection').textContent = schema.title;
-
     const form = document.getElementById('dynamicForm');
-    form.innerHTML = schema.fields.map(f => this.renderField(f, data[f.key])).join('');
-    document.getElementById('formModal').classList.add('open');
 
+    const boxes = [];
+    schema.fields.forEach(f => {
+      const bTitle = f.box || 'معلومات';
+      if (!boxes.length || boxes[boxes.length - 1].title !== bTitle) boxes.push({ title: bTitle, fields: [] });
+      boxes[boxes.length - 1].fields.push(f);
+    });
+
+    form.innerHTML = boxes.map(box => {
+      const singleRepeat = box.fields.length === 1 && (box.fields[0].type === 'group' || box.fields[0].type === 'list');
+      let addBtn = '';
+      if (singleRepeat) {
+        const f = box.fields[0];
+        const attr = f.type === 'group' ? `data-group-add="${f.key}"` : `data-list-add="${f.key}"`;
+        addBtn = `<button type="button" class="mini-add-btn" ${attr} title="${f.addLabel || 'إضافة'}">+</button>`;
+      }
+      const bodyHtml = this.renderFieldsRow(box.fields, data);
+      return `<div class="section-box">
+        <div class="section-box-header">
+          <span class="section-box-title">${this.esc(box.title)}</span>
+          ${addBtn}
+        </div>
+        <div class="section-box-body">${bodyHtml}</div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('formModal').classList.add('open');
+    this.updateConditional();
+    this.renumberAll();
+    this.updateReport();
     setTimeout(() => {
-      const first = form.querySelector('input, select, textarea');
+      const first = form.querySelector('input:not([readonly]):not([type=hidden]), select, textarea:not([readonly])');
       if (first) first.focus();
     }, 100);
   },
 
-  renderField(field, value = '') {
+  renderFieldsRow(fields, data) {
+    let html = '';
+    let i = 0;
+    while (i < fields.length) {
+      const f = fields[i];
+      if (f.half && fields[i + 1] && fields[i + 1].half && (!f.showIf || f.showIf.key === fields[i + 1].showIf?.key)) {
+        html += `<div class="field-grid2">${this.renderField(f, data[f.key])}${this.renderField(fields[i + 1], data[fields[i + 1].key])}</div>`;
+        i += 2;
+      } else {
+        html += this.renderField(f, data[f.key]);
+        i += 1;
+      }
+    }
+    return html;
+  },
+
+  fieldWrap(field, inner) {
+    const wrapAttr = field.showIf ? ` data-showif-key="${field.showIf.key}" data-showif-equals="${this.esc(field.showIf.equals)}"` : '';
+    return `<div class="form-group"${wrapAttr}>${inner}</div>`;
+  },
+
+  renderField(field, value) {
     const req = field.required ? '<span class="required">*</span>' : '';
-    const val = value ?? '';
     const label = `<label class="form-label">${field.label}${req}</label>`;
 
+    if (field.type === 'list') {
+      const arr = Array.isArray(value) && value.length ? value : [''];
+      const rows = arr.map(v => this.renderListRow(field, v)).join('');
+      return this.fieldWrap(field, `<div class="label-row"><span class="form-label">${field.label}${req}</span><button type="button" class="mini-add-btn" data-list-add="${field.key}" title="${field.addLabel || 'إضافة'}">+</button></div><div class="dyn-list" data-list="${field.key}">${rows}</div>`);
+    }
+    if (field.type === 'group') {
+      const arr = Array.isArray(value) && value.length ? value : [{}];
+      const rows = arr.map(v => this.renderGroupRow(field, v)).join('');
+      return this.fieldWrap(field, `<div class="dyn-group" data-group="${field.key}">${rows}</div>`);
+    }
+    if (field.type === 'coords') {
+      return this.fieldWrap(field, `${label}<div class="coords-wrap"><input class="form-control" data-field="${field.key}" value="${this.esc(String(value ?? ''))}" placeholder="مثال: 15.3694, 44.1910"><div class="coords-btns"><button type="button" class="btn btn-outline btn-sm" data-coords-locate="${field.key}">📡 موقعي الحالي</button><button type="button" class="btn btn-outline btn-sm" data-coords-open="${field.key}">🗺️ فتح الخريطة</button></div></div>`);
+    }
+    if (field.type === 'report') {
+      return this.fieldWrap(field, `${label}<textarea class="form-control report-box" id="autoReportBox" rows="10" readonly></textarea><button type="button" class="btn btn-outline btn-block btn-sm" id="btnCopyReport" style="margin-top:6px">📋 نسخ التقرير</button>`);
+    }
     if (field.type === 'textarea') {
-      return `<div class="form-group">${label}
-        <textarea class="form-control" name="${field.key}" rows="3"
-          placeholder="${field.placeholder || ''}">${this.esc(String(val))}</textarea>
-      </div>`;
+      return this.fieldWrap(field, `${label}<textarea class="form-control" data-field="${field.key}" rows="3" placeholder="${field.placeholder || ''}">${this.esc(String(value ?? ''))}</textarea>`);
     }
-
     if (field.type === 'select') {
-      return `<div class="form-group">${label}
-        <select class="form-control" name="${field.key}">
-          <option value="">— اختر —</option>
-          ${field.options.map(o =>
-            `<option value="${this.esc(o)}" ${o === val ? 'selected' : ''}>${this.esc(o)}</option>`
-          ).join('')}
-        </select>
-      </div>`;
+      return this.fieldWrap(field, `${label}<select class="form-control" data-field="${field.key}"><option value="">— اختر —</option>${field.options.map(o => `<option value="${this.esc(o)}" ${o === value ? 'selected' : ''}>${this.esc(o)}</option>`).join('')}</select>`);
     }
+    return this.fieldWrap(field, `${label}<input class="form-control" type="${field.type}" data-field="${field.key}" value="${this.esc(String(value ?? ''))}" placeholder="${field.placeholder || ''}">`);
+  },
 
-    return `<div class="form-group">${label}
-      <input class="form-control" type="${field.type}" name="${field.key}"
-        value="${this.esc(String(val))}" placeholder="${field.placeholder || ''}">
+  renderListRow(field, val) {
+    const v = String(val ?? '');
+    const control = field.itemType === 'textarea'
+      ? `<textarea class="form-control list-item" rows="2" placeholder="${this.esc(field.placeholder || '')}">${this.esc(v)}</textarea>`
+      : `<input class="form-control list-item" type="${field.itemType || 'text'}" value="${this.esc(v)}" placeholder="${this.esc(field.placeholder || '')}">`;
+    return `<div class="dyn-row"><span class="dyn-num"></span>${control}<button type="button" class="dyn-remove" title="حذف / مسح">✕</button></div>`;
+  },
+
+  renderGroupRow(field, item) {
+    let subs = '';
+    const tpl = field.template;
+    let i = 0;
+    while (i < tpl.length) {
+      const sf = tpl[i];
+      if (sf.half && tpl[i + 1] && tpl[i + 1].half) {
+        subs += `<div class="sub-grid2">${this.renderSubField(sf, item ? item[sf.key] : '')}${this.renderSubField(tpl[i + 1], item ? item[tpl[i + 1].key] : '')}</div>`;
+        i += 2;
+      } else {
+        subs += this.renderSubField(sf, item ? item[sf.key] : '');
+        i += 1;
+      }
+    }
+    return `<div class="group-row">
+      <div class="group-row-header">
+        <span class="item-badge">العنصر <span class="grp-num"></span></span>
+        <button type="button" class="group-remove" title="حذف / مسح">✕</button>
+      </div>
+      ${subs}
     </div>`;
+  },
+
+  renderSubField(sf, val) {
+    const v = String(val ?? '');
+    if (sf.type === 'coords') {
+      return `<div class="form-group sub-group"><label class="form-label">${sf.label}</label><div class="coords-wrap"><input class="form-control" data-sub="${sf.key}" value="${this.esc(v)}" placeholder="مثال: 15.3694, 44.1910"><div class="coords-btns"><button type="button" class="btn btn-outline btn-sm" data-coords-locate-sub="${sf.key}">📡 موقعي</button><button type="button" class="btn btn-outline btn-sm" data-coords-open-sub="${sf.key}">🗺️ فتح الخريطة</button></div></div></div>`;
+    }
+    if (sf.type === 'textarea') {
+      return `<div class="form-group sub-group"><label class="form-label">${sf.label}</label><textarea class="form-control" data-sub="${sf.key}" rows="2">${this.esc(v)}</textarea></div>`;
+    }
+    return `<div class="form-group sub-group"><label class="form-label">${sf.label}</label><input class="form-control" type="${sf.type || 'text'}" data-sub="${sf.key}" value="${this.esc(v)}"></div>`;
+  },
+
+  addListRow(key) {
+    const field = SCHEMAS[this.currentSection].fields.find(f => f.key === key);
+    if (!field) return;
+    const container = document.querySelector(`#dynamicForm [data-list="${key}"]`);
+    if (container) {
+      container.insertAdjacentHTML('beforeend', this.renderListRow(field, ''));
+      this.renumberAll();
+      this.updateReport();
+    }
+  },
+
+  addGroupRow(key) {
+    const field = SCHEMAS[this.currentSection].fields.find(f => f.key === key);
+    if (!field) return;
+    const container = document.querySelector(`#dynamicForm [data-group="${key}"]`);
+    if (container) {
+      container.insertAdjacentHTML('beforeend', this.renderGroupRow(field, {}));
+      this.renumberAll();
+      this.updateReport();
+    }
+  },
+
+  renumberAll() {
+    document.querySelectorAll('#dynamicForm [data-list]').forEach(list => {
+      list.querySelectorAll('.dyn-row').forEach((row, i) => {
+        const n = row.querySelector('.dyn-num');
+        if (n) n.textContent = (i + 1);
+      });
+    });
+    document.querySelectorAll('#dynamicForm [data-group]').forEach(group => {
+      group.querySelectorAll('.group-row').forEach((row, i) => {
+        const n = row.querySelector('.grp-num');
+        if (n) n.textContent = (i + 1);
+      });
+    });
+  },
+
+  updateConditional() {
+    document.querySelectorAll('#dynamicForm [data-showif-key]').forEach(el => {
+      const ctrl = document.querySelector(`#dynamicForm [data-field="${el.dataset.showifKey}"]`);
+      el.style.display = (ctrl && ctrl.value === el.dataset.showifEquals) ? '' : 'none';
+    });
+  },
+
+  collectFormData() {
+    const schema = SCHEMAS[this.currentSection];
+    const form = document.getElementById('dynamicForm');
+    const data = {};
+    schema.fields.forEach(f => {
+      if (f.type === 'report') return;
+      if (f.type === 'list') {
+        const container = form.querySelector(`[data-list="${f.key}"]`);
+        data[f.key] = container ? [...container.querySelectorAll('.list-item')].map(i => i.value.trim()).filter(v => v !== '') : [];
+      } else if (f.type === 'group') {
+        const rows = [...form.querySelectorAll(`[data-group="${f.key}"] .group-row`)];
+        const arr = [];
+        rows.forEach(row => {
+          const obj = {};
+          f.template.forEach(sf => {
+            const el = row.querySelector(`[data-sub="${sf.key}"]`);
+            obj[sf.key] = el ? el.value.trim() : '';
+          });
+          if (Object.values(obj).some(v => v !== '')) arr.push(obj);
+        });
+        data[f.key] = arr;
+      } else {
+        const el = form.querySelector(`[data-field="${f.key}"]`);
+        data[f.key] = el ? el.value.trim() : '';
+      }
+    });
+    return data;
+  },
+
+  buildReport(data) {
+    const lines = [];
+    const push = (label, val) => { if (val !== undefined && val !== null && String(val).trim() !== '') lines.push(`${label}: ${String(val).trim()}`); };
+    const bullets = (title, arr) => {
+      const v = (arr || []).map(x => String(x || '').trim()).filter(Boolean);
+      if (v.length) { lines.push(title + ':'); v.forEach(x => lines.push('• ' + x)); }
+    };
+    lines.push('تقرير السجل الشامل');
+    lines.push('══════════════════════');
+    push('الاسم الكامل', data.fullName);
+    bullets('الكنى', data.nicknames);
+    push('الأصل القبلي', data.tribalOrigin);
+    push('تاريخ الميلاد', data.birthDate);
+    const bp = [];
+    if (data.birthGovernorate) bp.push('المحافظة/المدينة: ' + data.birthGovernorate);
+    if (data.birthDirectorate) bp.push('المديرية: ' + data.birthDirectorate);
+    if (data.birthSubdistrict) bp.push('العزلة: ' + data.birthSubdistrict);
+    if (data.birthVillage) bp.push('القرية: ' + data.birthVillage);
+    if (bp.length) lines.push('مكان الميلاد: ' + bp.join(' | '));
+    push('الجنس', data.gender);
+    bullets('الجنسيات', data.nationalities);
+    if (Array.isArray(data.nationalIds) && data.nationalIds.length) lines.push('الأرقام الوطنية: (مشفرة ولا تظهر في التقرير)');
+    bullets('أرقام الهاتف', data.phones);
+    bullets('البريد الإلكتروني', data.emails);
+    const resLine = (label, name, coords) => { if (name || coords) lines.push(`${label}: ${name || '—'}${coords ? ` (الإحداثية: ${coords})` : ''}`); };
+    resLine('مكان الإقامة الحالية', data.currentResidenceName, data.currentResidenceCoords);
+    resLine('مكان الإقامة الأصلية', data.originResidenceName, data.originResidenceCoords);
+    if ((data.visitedWorkplaces || []).length) {
+      lines.push('أماكن العمل التي يزورها:');
+      data.visitedWorkplaces.forEach(w => { const p = []; if (w.info) p.push(w.info); if (w.coords) p.push('الإحداثية: ' + w.coords); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.qualifications || []).length) {
+      lines.push('المؤهلات الدراسية:');
+      data.qualifications.forEach(q => { const p = []; if (q.institution) p.push('الجهة: ' + q.institution); if (q.specialization) p.push('التخصص: ' + q.specialization); if (q.graduationYear) p.push('سنة التخرج: ' + q.graduationYear); if (q.level) p.push('التقييم: ' + q.level); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.travels || []).length) {
+      lines.push('الدول التي سافرت إليها:');
+      data.travels.forEach(t => { const p = []; if (t.country) p.push('الدولة: ' + t.country); if (t.visitDate) p.push('تاريخ السفر: ' + t.visitDate); if (t.returnDate) p.push('تاريخ العودة: ' + t.returnDate); if (t.reason) p.push('سبب السفر: ' + t.reason); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.jobs || []).length) {
+      lines.push('جهات العمل:');
+      data.jobs.forEach(j => { const p = []; if (j.company) p.push(j.company); if (j.position) p.push(j.position); lines.push('• ' + p.join(' — ')); });
+    }
+    if (data.orgJoinDate || data.orgLeaveDate || data.orgLeaveReason) {
+      lines.push('العمل مع جهة العمل/المؤسسة:');
+      if (data.orgJoinDate) lines.push('• تاريخ الانضمام: ' + data.orgJoinDate);
+      if (data.orgLeaveDate) lines.push('• تاريخ الانفصال: ' + data.orgLeaveDate);
+      if (data.orgLeaveReason) lines.push('• سبب الانفصال: ' + data.orgLeaveReason);
+    }
+    bullets('العمل الحالي', data.currentRoles);
+    bullets('الأعمال والمهام مع الجهة/المؤسسة', data.orgTasks);
+    bullets('أبرز الإنجازات', data.achievements);
+    push('الحالة الاجتماعية', data.maritalStatus);
+    if ((data.wives || []).length) {
+      lines.push('الزوجات:');
+      data.wives.forEach(w => { const p = []; if (w.name) p.push(w.name); if (w.work) p.push('أعمالها خارج المنزل: ' + w.work); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.children || []).length) {
+      lines.push(`الأولاد (العدد: ${data.children.length}):`);
+      data.children.forEach(c => { const p = []; if (c.name) p.push(c.name); if (c.age) p.push('العمر: ' + c.age); if (c.work) p.push('العمل: ' + c.work); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.firstRelatives || []).length) {
+      lines.push('الأقارب من الدرجة الأولى:');
+      data.firstRelatives.forEach(r => { const p = []; if (r.name) p.push(r.name); if (r.relation) p.push('صلة القرابة: ' + r.relation); if (r.work) p.push('العمل: ' + r.work); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.acquaintances || []).length) {
+      lines.push('المعارف:');
+      data.acquaintances.forEach(a => { const p = []; if (a.name) p.push(a.name); if (a.work) p.push('عمله: ' + a.work); lines.push('• ' + p.join(' | ')); });
+    }
+    push('أبرز البيانات والملاحظات', data.notes);
+    return lines.join('\n');
+  },
+
+  updateReport() {
+    const box = document.getElementById('autoReportBox');
+    if (!box) return;
+    box.value = this.buildReport(this.collectFormData());
+  },
+
+  copyReport() {
+    const box = document.getElementById('autoReportBox');
+    if (!box) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(box.value).then(() => alert('✅ تم نسخ التقرير')).catch(() => this.fallbackCopy(box));
+    } else this.fallbackCopy(box);
+  },
+
+  fallbackCopy(box) {
+    box.select();
+    try { document.execCommand('copy'); alert('✅ تم نسخ التقرير'); }
+    catch (e) { alert('انسخ النص يدوياً من الحقل'); }
+  },
+
+  locateCoordInput(input) {
+    if (!input) return;
+    if (!navigator.geolocation) { alert('تحديد الموقع غير مدعوم في هذا المتصفح'); return; }
+    input.value = 'جاري تحديد الموقع...';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        input.value = pos.coords.latitude.toFixed(6) + ',' + pos.coords.longitude.toFixed(6);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+      (err) => { input.value = ''; alert('تعذر تحديد الموقع: ' + (err.message || 'الرجاء السماح بالوصول للموقع')); },
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
+  },
+
+  openMapForInput(input) {
+    if (!input) return;
+    const v = (input.value || '').trim();
+    if (!v) { alert('أدخل الإحداثيات أولاً (مثال: 15.3694, 44.1910) أو اضغط 📡 موقعي'); return; }
+    window.open('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v), '_blank');
+  },
+
+  async openForm(id = null) {
+    const schema = SCHEMAS[this.currentSection];
+    const rec = id ? Storage.get(this.currentSection, id) : null;
+    const data = {};
+    if (rec) {
+      for (const f of schema.fields) {
+        let v = rec.data ? rec.data[f.key] : undefined;
+        if (f.sensitive && Array.isArray(v)) {
+          v = await Promise.all(v.map(async x => (typeof x === 'string' && x.startsWith('ENC:')) ? await CryptoAuth.decryptText(x) : x));
+        } else if (f.sensitive && typeof v === 'string' && v.startsWith('ENC:')) {
+          try { v = await CryptoAuth.decryptText(v); } catch (e) { v = ''; }
+        }
+        if (v === undefined || v === null) v = (f.type === 'list' || f.type === 'group') ? [] : '';
+        data[f.key] = v;
+      }
+    }
+    this.renderFormWithData(data, id);
+  },
+
+  cancelForm() {
+    const draft = this.collectFormData();
+    const id = this.currentEditingId;
+    this._undoDraft = draft;
+    this._undoId = id;
+    document.getElementById('formModal').classList.remove('open');
+    this.currentEditingId = null;
+    const toast = document.getElementById('undoToast');
+    toast.classList.add('show');
+    clearTimeout(this._undoTimer);
+    this._undoTimer = setTimeout(() => {
+      toast.classList.remove('show');
+      this._undoDraft = null;
+      this._undoId = null;
+    }, 12000);
   },
 
   async saveForm() {
     const schema = SCHEMAS[this.currentSection];
     const form = document.getElementById('dynamicForm');
-    const data = {};
+    const data = this.collectFormData();
     let valid = true;
-
     schema.fields.forEach(f => {
-      const input = form.querySelector(`[name="${f.key}"]`);
-      const value = input.value.trim();
-
-      if (f.required && !value) { valid = false; input.classList.add('error'); }
-      else input.classList.remove('error');
-      data[f.key] = value;
+      if (f.type === 'report' || !f.required) return;
+      let ok;
+      if (f.type === 'list' || f.type === 'group') ok = Array.isArray(data[f.key]) && data[f.key].length > 0;
+      else ok = String(data[f.key] || '').trim() !== '';
+      if (!ok) {
+        valid = false;
+        const ctrl = form.querySelector(`[data-field="${f.key}"]`);
+        if (ctrl) ctrl.classList.add('error');
+      }
     });
-
     if (!valid) { alert('يرجى ملء الحقول المطلوبة (المُعلّمة بـ *)'); return; }
-
+    data.autoReport = this.buildReport(data);
     const btnSave = document.getElementById('btnSaveForm');
     btnSave.disabled = true;
     const oldText = btnSave.textContent;
     btnSave.textContent = 'جاري الحفظ...';
-
     try {
       for (const f of schema.fields) {
-        if (f.sensitive && data[f.key] !== '') {
+        if (!f.sensitive) continue;
+        if (f.type === 'list') {
+          const arr = Array.isArray(data[f.key]) ? data[f.key] : [];
+          data[f.key] = await Promise.all(arr.map(v => v ? CryptoAuth.encryptText(v) : v));
+        } else if (typeof data[f.key] === 'string' && data[f.key] !== '') {
           data[f.key] = await CryptoAuth.encryptText(data[f.key]);
         }
       }
-
-      if (this.currentEditingId) {
-        await Storage.update(this.currentSection, this.currentEditingId, data);
-      } else {
-        await Storage.add(this.currentSection, data);
-      }
-
+      if (this.currentEditingId) await Storage.update(this.currentSection, this.currentEditingId, data);
+      else await Storage.add(this.currentSection, data);
       this.closeForm();
       this.renderSection();
     } catch (e) {
-      alert('حدث خطأ أثناء التشفير: ' + (e.message || e));
+      alert('حدث خطأ أثناء الحفظ: ' + (e.message || e));
     } finally {
       btnSave.disabled = false;
       btnSave.textContent = oldText;
@@ -470,86 +440,92 @@ const App = {
       const file = e.target.files[0];
       if (!file) return;
       if (!confirm('سيتم استبدال جميع البيانات الحالية. هل تريد المتابعة؟')) return;
-
       const reader = new FileReader();
       reader.onload = async (ev) => {
         try {
           await Storage.import(ev.target.result);
           alert('✅ تمت الاستعادة بنجاح');
           this.showSection(this.currentSection);
-        } catch (err) {
-          alert('❌ خطأ: ' + err.message);
-        }
+        } catch (err) { alert('❌ خطأ: ' + err.message); }
       };
       reader.readAsText(file);
     };
     input.click();
   },
 
+  pdfCell(field, rec) {
+    if (field.sensitive) return '(مشفرة)';
+    if (field.type === 'report') return this.esc(rec.data.autoReport || '').replace(/\n/g, '<br>');
+    if (field.type === 'list') {
+      const arr = rec.data[field.key];
+      if (!Array.isArray(arr)) return '—';
+      const v = arr.filter(x => String(x || '').trim() !== '');
+      return v.length ? v.map(x => '• ' + this.esc(String(x))).join('<br>') : '—';
+    }
+    if (field.type === 'group') {
+      const arr = rec.data[field.key];
+      if (!Array.isArray(arr)) return '—';
+      const rows = arr.map(item => {
+        const parts = [];
+        field.template.forEach(sf => {
+          const val = item ? item[sf.key] : '';
+          if (val && String(val).trim() !== '') parts.push(`${this.esc(sf.label)}: ${this.esc(String(val))}`);
+        });
+        return parts.join('، ');
+      }).filter(Boolean);
+      return rows.length ? rows.map((r, i) => `${i + 1}) ${r}`).join('<br>') : '—';
+    }
+    const v = rec.data[field.key];
+    return (v !== undefined && v !== null && String(v).trim() !== '') ? this.esc(String(v)) : '—';
+  },
+
   exportPDF(recordId = null) {
     const schema = SCHEMAS[this.currentSection];
     let records;
-
-    if (recordId) {
-      const one = Storage.get(this.currentSection, recordId);
-      records = one ? [one] : [];
-    } else {
-      records = Storage.getAll(this.currentSection);
-    }
-
+    if (recordId) { const one = Storage.get(this.currentSection, recordId); records = one ? [one] : []; }
+    else records = Storage.getAll(this.currentSection);
     if (records.length === 0) { alert('لا توجد سجلات للتصدير.'); return; }
-
     const now = new Date();
     const dateStr = now.toLocaleDateString('ar-EG') + ' - ' + now.toLocaleTimeString('ar-EG');
-
     const html = records.map(rec => {
       const primary = schema.fields.find(f => f.required) || schema.fields[0];
       const title = rec.data[primary.key] || 'سجل بدون عنوان';
-      const rows = schema.fields.map(f => {
-        const v = rec.data[f.key];
-        let display = (v !== undefined && v !== null && String(v).trim() !== '')
-          ? this.esc(String(v)) : '—';
-        if (f.sensitive && typeof v === 'string' && v.startsWith('ENC:')) {
-          display = '(مشفر)';
-        }
-        return `<tr><td>${this.esc(f.label)}</td><td>${display}</td></tr>`;
-      }).join('');
-
-      return `
-        <div class="print-record">
-          <div class="print-header">
-            <h1>PersonalFilesManager</h1>
-            <p>${this.esc(schema.title)} — ${this.esc(title)}</p>
-            <p>تاريخ التصدير: ${this.esc(dateStr)}</p>
-          </div>
-          <table class="print-table">${rows}</table>
-          <div class="print-footer">نظام إدارة الملفات الشخصية والتوثيق الإلكتروني</div>
-        </div>`;
+      const rows = schema.fields.map(f => `<tr><td>${this.esc(f.label)}</td><td>${this.pdfCell(f, rec)}</td></tr>`).join('');
+      return `<div class="print-record"><div class="print-header"><h1>PersonalFilesManager</h1><p>${this.esc(schema.title)} — ${this.esc(title)}</p><p>تاريخ التصدير: ${this.esc(dateStr)}</p></div><table class="print-table">${rows}</table><div class="print-footer">نظام إدارة الملفات الشخصية والتوثيق الإلكتروني</div></div>`;
     }).join('');
-
     document.getElementById('printArea').innerHTML = html;
     setTimeout(() => window.print(), 200);
-  },
-
-  esc(str) {
-    return String(str).replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    }[c]));
-  },
-
-  highlight(text, query) {
-    const escaped = this.esc(text);
-    const qEsc = this.esc(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return escaped.replace(new RegExp(`(${qEsc})`, 'gi'), '<mark>$1</mark>');
   }
-};
+});
+
+/* منع حذف الحقل بالكامل عند وجود عنصر واحد فقط: يمسح القيم بدلاً من إزالة الصف */
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#dynamicForm')) return;
+  const dynRemove = e.target.closest('.dyn-remove');
+  if (dynRemove) {
+    const list = dynRemove.closest('.dyn-list');
+    if (list && list.querySelectorAll('.dyn-row').length <= 1) {
+      e.stopPropagation(); e.preventDefault();
+      list.querySelectorAll('input, textarea').forEach(inp => inp.value = '');
+      App.updateReport();
+    }
+    return;
+  }
+  const grpRemove = e.target.closest('.group-remove');
+  if (grpRemove) {
+    const grp = grpRemove.closest('.dyn-group');
+    if (grp && grp.querySelectorAll('.group-row').length <= 1) {
+      e.stopPropagation(); e.preventDefault();
+      grp.querySelectorAll('input, textarea, select').forEach(inp => inp.value = '');
+      App.updateReport();
+    }
+  }
+}, true);
 
 document.addEventListener('DOMContentLoaded', () => App.initLock());
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js')
-      .then(() => console.log('✅ Service Worker جاهز'))
-      .catch((e) => console.warn('⚠️ Service Worker لم يُسجَّل:', e));
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
   });
-  }
+    }

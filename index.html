@@ -1,4 +1,4 @@
-DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
@@ -11,7 +11,148 @@ DOCTYPE html>
   <title>PersonalFilesManager</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/main.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --blue-dark: #1e3a5f; --blue-deeper: #162d47; --orange: #f39c12;
+      --orange-dark: #e67e22; --bg: #f5f7fa; --white: #ffffff;
+      --text: #2c3e50; --muted: #7f8c8d; --border: #e1e8ed;
+      --green: #27ae60; --red: #e74c3c; --radius: 10px;
+      --shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    html, body { height: 100%; font-family: "Segoe UI", Tahoma, "Cairo", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    button { font-family: inherit; cursor: pointer; }
+    input, select, textarea { font-family: inherit; }
+
+    .lock-screen { position: fixed; inset: 0; background: linear-gradient(135deg, var(--blue-deeper), var(--blue-dark)); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 20px; }
+    .lock-screen.open { display: flex; }
+    .lock-box { background: var(--white); border-radius: 14px; padding: 28px 22px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 16px 50px rgba(0,0,0,0.35); }
+    .lock-icon { font-size: 46px; margin-bottom: 8px; }
+    .lock-box h2 { color: var(--blue-dark); font-size: 19px; margin-bottom: 4px; }
+    .lock-box p { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    .lock-input { width: 100%; padding: 11px 12px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 14px; margin-bottom: 10px; background: var(--bg); text-align: center; letter-spacing: 2px; }
+    .lock-input:focus { outline: none; border-color: var(--orange); background: var(--white); box-shadow: 0 0 0 3px rgba(243,156,18,0.15); }
+    .lock-error { color: var(--red); font-size: 12.5px; min-height: 18px; margin-bottom: 8px; font-weight: 600; }
+
+    .app { display: flex; flex-direction: column; min-height: 100vh; }
+    .app-header { background: linear-gradient(135deg, var(--blue-deeper), var(--blue-dark)); color: var(--white); padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; box-shadow: var(--shadow); flex-wrap: wrap; }
+    .header-brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon { font-size: 32px; }
+    .brand-title { font-size: 18px; font-weight: 700; }
+    .brand-subtitle { font-size: 12px; opacity: 0.8; }
+    .header-search { flex: 1; min-width: 220px; max-width: 420px; }
+    .search-input { width: 100%; padding: 10px 14px; border: none; border-radius: var(--radius); background: rgba(255,255,255,0.15); color: var(--white); font-size: 14px; outline: none; }
+    .search-input::placeholder { color: rgba(255,255,255,0.7); }
+
+    .app-body { display: flex; flex: 1; min-height: 0; }
+    .sidebar { width: 240px; background: var(--white); border-inline-end: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px 0; }
+    .sections-nav { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 0 8px; }
+    .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: none; background: transparent; border-radius: var(--radius); color: var(--text); font-size: 14px; text-align: start; }
+    .nav-item:hover { background: var(--bg); }
+    .nav-item.active { background: var(--blue-dark); color: var(--white); font-weight: 600; }
+    .nav-icon { font-size: 18px; }
+    .nav-label { flex: 1; }
+    .nav-count { background: var(--orange); color: var(--white); font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 10px; min-width: 24px; text-align: center; }
+    .sidebar-footer { padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+
+    .main-content { flex: 1; padding: 20px; overflow-y: auto; }
+    .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
+    .section-title-wrap { display: flex; align-items: center; gap: 10px; }
+    .section-icon { font-size: 28px; }
+    .section-title { font-size: 22px; font-weight: 700; color: var(--blue-dark); }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-card { background: var(--white); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); border-inline-start: 4px solid var(--orange); display: flex; flex-direction: column; gap: 2px; }
+    .stat-card.green { border-inline-start-color: var(--green); }
+    .stat-card.blue { border-inline-start-color: var(--blue-dark); }
+    .stat-card.red { border-inline-start-color: var(--red); }
+    .stat-value { font-size: 20px; font-weight: 700; color: var(--blue-dark); }
+    .stat-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+    .records-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .record-card { background: var(--white); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); border-inline-start: 4px solid var(--orange); cursor: pointer; }
+    .record-card.complete { border-inline-start-color: var(--green); }
+    .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+    .card-title { font-size: 16px; font-weight: 700; color: var(--blue-dark); flex: 1; word-break: break-word; }
+    .card-actions { display: flex; gap: 4px; }
+    .card-action { background: transparent; border: none; font-size: 16px; padding: 4px 6px; border-radius: 6px; }
+    .card-body { margin-bottom: 12px; }
+    .preview-row { font-size: 13px; color: var(--muted); margin-bottom: 3px; word-break: break-word; }
+    .preview-label { color: var(--text); font-weight: 600; }
+    .card-footer { display: flex; align-items: center; gap: 10px; }
+    .completion-bar { flex: 1; height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+    .completion-fill { height: 100%; background: linear-gradient(90deg, var(--orange), var(--orange-dark)); border-radius: 3px; }
+    .record-card.complete .completion-fill { background: var(--green); }
+    .completion-text { font-size: 12px; font-weight: 700; color: var(--muted); }
+
+    .empty-state { grid-column: 1 / -1; text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty-icon { font-size: 56px; margin-bottom: 12px; opacity: 0.5; }
+    .empty-state p { margin-bottom: 16px; font-size: 15px; }
+
+    .btn { padding: 9px 16px; border-radius: var(--radius); border: 2px solid transparent; font-size: 14px; font-weight: 600; }
+    .btn:disabled { opacity: 0.6; }
+    .btn-primary { background: var(--orange); color: var(--white); }
+    .btn-primary:hover { background: var(--orange-dark); }
+    .btn-outline { background: transparent; border-color: var(--border); color: var(--text); }
+    .btn-outline:hover { background: var(--bg); border-color: var(--blue-dark); }
+    .btn-block { width: 100%; }
+
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+    .modal.open { display: flex; }
+    .modal-content { background: var(--white); border-radius: var(--radius); width: 100%; max-width: 520px; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+    .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .modal-header h3 { color: var(--blue-dark); font-size: 17px; }
+    .modal-section { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .modal-close { background: transparent; border: none; font-size: 18px; color: var(--muted); padding: 4px 8px; border-radius: 6px; }
+    .modal-body { padding: 20px; overflow-y: auto; flex: 1; }
+    .modal-footer { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 10px; }
+
+    .form-group { margin-bottom: 14px; }
+    .form-label { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+    .required { color: var(--red); margin-inline-start: 3px; }
+    .form-control { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 14px; background: var(--white); color: var(--text); }
+    .form-control:focus { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(243,156,18,0.15); }
+    .form-control.error { border-color: var(--red); }
+    textarea.form-control { resize: vertical; min-height: 70px; }
+
+    mark { background: var(--orange); color: var(--white); padding: 0 2px; border-radius: 3px; }
+    .card-section-badge { display: inline-block; background: var(--bg); color: var(--blue-dark); font-size: 11px; padding: 2px 8px; border-radius: 10px; margin-bottom: 6px; font-weight: 600; }
+
+    .print-area { display: none; }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .app, .modal, .lock-screen { display: none !important; }
+      .print-area { display: block !important; direction: rtl; }
+      .print-record { page-break-after: always; padding: 10px 0; }
+      .print-record:last-child { page-break-after: auto; }
+      .print-header { text-align: center; border-bottom: 2px solid #1e3a5f; padding-bottom: 10px; margin-bottom: 16px; }
+      .print-header h1 { font-size: 20px; color: #1e3a5f; margin-bottom: 4px; }
+      .print-header p { font-size: 12px; color: #555; }
+      .print-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+      .print-table td { border: 1px solid #bbb; padding: 8px; vertical-align: top; word-break: break-word; }
+      .print-table td:first-child { font-weight: bold; background: #f2f4f7; width: 35%; color: #1e3a5f; }
+      .print-footer { margin-top: 14px; text-align: center; font-size: 11px; color: #777; }
+    }
+
+    @media (max-width: 768px) {
+      .app-header { padding: 12px; }
+      .header-search { order: 3; max-width: 100%; flex-basis: 100%; }
+      .brand-title { font-size: 15px; }
+      .brand-subtitle { display: none; }
+      .app-body { flex-direction: column; }
+      .sidebar { width: 100%; border-inline-end: none; border-bottom: 1px solid var(--border); padding: 8px; }
+      .sections-nav { flex-direction: row; overflow-x: auto; gap: 6px; padding: 0 0 6px; }
+      .nav-item { flex-shrink: 0; padding: 8px 12px; }
+      .nav-label { white-space: nowrap; }
+      .nav-count { display: none; }
+      .sidebar-footer { flex-direction: row; padding: 6px 0 0; flex-wrap: wrap; }
+      .main-content { padding: 14px; }
+      .records-list { grid-template-columns: 1fr; }
+      .section-title { font-size: 18px; }
+      .stats-bar { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
 </head>
 <body>
 
@@ -97,8 +238,663 @@ DOCTYPE html>
 
   <div id="printArea" class="print-area"></div>
 
-  <script src="js/schemas.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/ui.js"></script>
+  <script>
+    const SCHEMAS = {
+      personal: {
+        id: 'personal',
+        title: 'السجل الشامل',
+        icon: '📁',
+        fields: [
+          { key: 'fullName', label: 'الاسم الكامل', type: 'text', required: true, placeholder: 'الاسم الرباعي' },
+          { key: 'birthDate', label: 'تاريخ الميلاد', type: 'date', required: true },
+          { key: 'birthPlace', label: 'مكان الميلاد', type: 'text' },
+          { key: 'gender', label: 'الجنس', type: 'select', options: ['ذكر', 'أنثى'] },
+          { key: 'nationality', label: 'الجنسية', type: 'text' },
+          { key: 'nationalId', label: 'الرقم الوطني', type: 'text', sensitive: true },
+          { key: 'phone', label: 'رقم الهاتف', type: 'tel' },
+          { key: 'email', label: 'البريد الإلكتروني', type: 'email' },
+          { key: 'currentResidence', label: 'الإقامة الحالية', type: 'textarea' },
+          { key: 'originResidence', label: 'الإقامة الأصلية', type: 'textarea' },
+          { key: 'maritalStatus', label: 'الحالة الاجتماعية', type: 'select', options: ['أعزب', 'متزوج', 'مطلق', 'أرمل'] },
+          { key: 'qualification', label: 'المؤهل الدراسي', type: 'text' },
+          { key: 'institution', label: 'الجهة التعليمية', type: 'text' },
+          { key: 'specialization', label: 'التخصص', type: 'text' },
+          { key: 'studyYears', label: 'سنوات الدراسة / سنة التخرج', type: 'text' },
+          { key: 'grade', label: 'التقدير', type: 'text' },
+          { key: 'studyCountry', label: 'دولة الدراسة', type: 'text' },
+          { key: 'company', label: 'جهة العمل', type: 'text' },
+          { key: 'position', label: 'المسمى الوظيفي', type: 'text' },
+          { key: 'joinDate', label: 'تاريخ الانضمام للعمل', type: 'date' },
+          { key: 'endDate', label: 'تاريخ الانتهاء من العمل', type: 'date' },
+          { key: 'currentJob', label: 'العمل الحالي', type: 'select', options: ['نعم', 'لا'] },
+          { key: 'previousTasks', label: 'المهام السابقة والحالية', type: 'textarea' },
+          { key: 'achievements', label: 'أبرز المهام والإنجازات', type: 'textarea' },
+          { key: 'wivesCount', label: 'عدد الزوجات', type: 'number' },
+          { key: 'wivesTasks', label: 'بيانات الزوجات ومهامهن', type: 'textarea' },
+          { key: 'childrenCount', label: 'عدد الأولاد', type: 'number' },
+          { key: 'childrenTasks', label: 'بيانات الأولاد ومهامهم', type: 'textarea' },
+          { key: 'relatives1', label: 'الأقارب من الدرجة الأولى (الأسماء وصلة القرابة)', type: 'textarea' },
+          { key: 'relatives1Works', label: 'أهم أعمال ومهام الأقارب من الدرجة الأولى', type: 'textarea' },
+          { key: 'relatives2', label: 'الأقارب من الدرجة الثانية (الأسماء وصلة القرابة)', type: 'textarea' },
+          { key: 'relatives2Works', label: 'أهم أعمال ومهام الأقارب من الدرجة الثانية', type: 'textarea' },
+          { key: 'closeFriends', label: 'الأصدقاء المقربون', type: 'textarea' },
+          { key: 'closeFriendsWorks', label: 'أهم أعمال ومهام الأصدقاء المقربين', type: 'textarea' },
+          { key: 'notes', label: 'أبرز البيانات والملاحظات الإضافية', type: 'textarea' }
+        ]
+      }
+    };
+
+    const STORAGE_KEY = 'pfm_data_v1';
+    const AUTH_KEY = 'pfm_auth_v1';
+    const DB_NAME = 'pfm_db';
+    const DB_VERSION = 1;
+    const STORE_RECORDS = 'records';
+
+    const CryptoAuth = {
+      key: null,
+      isSupported() { return !!(window.crypto && window.crypto.subtle); },
+      bufToB64(buf) { const bytes = new Uint8Array(buf); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); },
+      b64ToBuf(b64) { const bin = atob(b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return arr.buffer; },
+      async deriveKey(password, saltB64) {
+        const enc = new TextEncoder();
+        const salt = new Uint8Array(this.b64ToBuf(saltB64));
+        const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      },
+      hasAuth() { try { return !!localStorage.getItem(AUTH_KEY); } catch(e) { return false; } },
+      async setup(password) {
+        password = String(password || '').trim();
+        if (!this.isSupported()) throw new Error('التشفير غير مدعوم هنا. افتح الرابط في متصفح Chrome مباشرة.');
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const saltB64 = this.bufToB64(salt);
+        const key = await this.deriveKey(password, saltB64);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('PFM_VERIFY_OK'));
+        const auth = { salt: saltB64, iv: this.bufToB64(iv), verify: this.bufToB64(ct), createdAt: new Date().toISOString() };
+        localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+        this.key = key;
+        return true;
+      },
+      async login(password) {
+        password = String(password || '').trim();
+        if (!this.isSupported()) throw new Error('التشفير غير مدعوم هنا');
+        const raw = localStorage.getItem(AUTH_KEY);
+        if (!raw) throw new Error('لم يتم إعداد كلمة المرور بعد');
+        const auth = JSON.parse(raw);
+        const key = await this.deriveKey(password, auth.salt);
+        try {
+          const iv = new Uint8Array(this.b64ToBuf(auth.iv));
+          const ct = this.b64ToBuf(auth.verify);
+          const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+          const text = new TextDecoder().decode(dec);
+          if (text !== 'PFM_VERIFY_OK') throw new Error('bad');
+          this.key = key;
+          return true;
+        } catch (e) {
+          throw new Error('كلمة المرور غير صحيحة');
+        }
+      },
+      async reset() { try { localStorage.removeItem(AUTH_KEY); } catch(e){} this.key = null; },
+      async encryptText(plain) {
+        if (!this.key) throw new Error('التطبيق مقفل');
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, new TextEncoder().encode(String(plain)));
+        return 'ENC:' + this.bufToB64(iv) + ':' + this.bufToB64(ct);
+      },
+      async decryptText(payload) {
+        const str = String(payload || '');
+        if (!str.startsWith('ENC:')) return payload;
+        if (!this.key) throw new Error('التطبيق مقفل');
+        const parts = str.split(':');
+        if (parts.length !== 3) return payload;
+        const iv = new Uint8Array(this.b64ToBuf(parts[1]));
+        const ct = this.b64ToBuf(parts[2]);
+        const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, this.key, ct);
+        return new TextDecoder().decode(dec);
+      }
+    };
+
+    let idb = null;
+    function openIDB() {
+      return new Promise((resolve, reject) => {
+        if (idb) { resolve(idb); return; }
+        if (!('indexedDB' in window)) { reject(new Error('IndexedDB غير مدعوم')); return; }
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains(STORE_RECORDS)) {
+            const store = d.createObjectStore(STORE_RECORDS, { keyPath: 'id' });
+            store.createIndex('section', 'section', { unique: false });
+          }
+        };
+        req.onsuccess = () => { idb = req.result; resolve(idb); };
+        req.onerror = () => reject(req.error);
+      });
+    }
+    function idbGetAll(storeName) {
+      return new Promise((resolve, reject) => {
+        openIDB().then((d) => {
+          const tx = d.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        }).catch(reject);
+      });
+    }
+    function idbClear(storeName) {
+      return new Promise((resolve, reject) => {
+        openIDB().then((d) => {
+          const tx = d.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        }).catch(reject);
+      });
+    }
+    function idbPutAll(storeName, items) {
+      return new Promise((resolve, reject) => {
+        openIDB().then((d) => {
+          const tx = d.transaction(storeName, 'readwrite');
+          const store = tx.objectStore(storeName);
+          items.forEach((item) => store.put(item));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        }).catch(reject);
+      });
+    }
+
+    const Storage = {
+      _cache: {},
+      _loaded: false,
+      async init() {
+        try {
+          await openIDB();
+          const rows = await idbGetAll(STORE_RECORDS);
+          if (rows.length > 0) {
+            this._cache = this._organize(rows);
+            this._loaded = true;
+            return true;
+          }
+        } catch (e) { console.warn('IDB init error:', e); }
+        try {
+          const localData = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          this._cache = localData || {};
+        } catch (e) { this._cache = {}; }
+        this._loaded = true;
+        return true;
+      },
+      _organize(rows) {
+        const data = {};
+        rows.forEach((r) => {
+          data[r.section] = data[r.section] || [];
+          data[r.section].push({ id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, data: r.data });
+        });
+        return data;
+      },
+      _flatten() {
+        const records = [];
+        Object.keys(this._cache).forEach((section) => {
+          (this._cache[section] || []).forEach((rec) => {
+            records.push({ id: rec.id, section: section, data: rec.data || {}, createdAt: rec.createdAt, updatedAt: rec.updatedAt });
+          });
+        });
+        return records;
+      },
+      async _saveToIDB() {
+        const records = this._flatten();
+        await idbClear(STORE_RECORDS);
+        await idbPutAll(STORE_RECORDS, records);
+      },
+      load() { return this._cache; },
+      async save(data) {
+        this._cache = data;
+        this._loaded = true;
+        try { await this._saveToIDB(); } catch (e) { console.warn('IDB save error:', e); }
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+        return true;
+      },
+      getAll(sectionId) { return this.load()[sectionId] || []; },
+      get(sectionId, id) { return this.getAll(sectionId).find(r => r.id === id) || null; },
+      async add(sectionId, data) {
+        const all = this.load();
+        const record = { id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: data };
+        all[sectionId] = [...(all[sectionId] || []), record];
+        await this.save(all);
+        return record;
+      },
+      async update(sectionId, id, data) {
+        const all = this.load();
+        const list = all[sectionId] || [];
+        const idx = list.findIndex(r => r.id === id);
+        if (idx === -1) return null;
+        list[idx] = { ...list[idx], data: data, updatedAt: new Date().toISOString() };
+        all[sectionId] = list;
+        await this.save(all);
+        return list[idx];
+      },
+      async remove(sectionId, id) {
+        const all = this.load();
+        all[sectionId] = (all[sectionId] || []).filter(r => r.id !== id);
+        await this.save(all);
+      },
+      export() {
+        return JSON.stringify({ app: 'PersonalFilesManager', version: '3.0', exportedAt: new Date().toISOString(), data: this.load() }, null, 2);
+      },
+      async import(json) {
+        let parsed;
+        try { parsed = JSON.parse(json); } catch { throw new Error('الملف ليس بصيغة JSON صالحة'); }
+        if (parsed.app !== 'PersonalFilesManager') throw new Error('هذا الملف لا يخص PersonalFilesManager');
+        await this.save(parsed.data || {});
+        return true;
+      }
+    };
+
+    const App = {
+      currentSection: 'personal',
+      currentEditingId: null,
+      _appStarted: false,
+
+      initLock() {
+        const lockScreen = document.getElementById('lockScreen');
+        const setupFields = document.getElementById('lockSetupFields');
+        const loginInput = document.getElementById('loginPassword');
+        const btn = document.getElementById('btnUnlock');
+        const resetBtn = document.getElementById('btnResetLock');
+        const err = document.getElementById('lockError');
+        const sub = document.getElementById('lockSubtitle');
+
+        const hasAuth = CryptoAuth.hasAuth();
+
+        if (hasAuth) {
+          setupFields.style.display = 'none';
+          loginInput.style.display = '';
+          resetBtn.style.display = '';
+          sub.textContent = 'أدخل كلمة المرور للدخول إلى ملفاتك';
+          btn.textContent = 'فتح التطبيق';
+        } else {
+          setupFields.style.display = '';
+          loginInput.style.display = 'none';
+          resetBtn.style.display = 'none';
+          sub.textContent = 'أنشئ كلمة مرور لحماية ملفاتك (لا تنساها)';
+          btn.textContent = 'إنشاء وحماية التطبيق';
+        }
+
+        lockScreen.classList.add('open');
+
+        Storage.init().catch(e => console.warn('Storage init error', e));
+
+        resetBtn.onclick = async () => {
+          if (!confirm('سيتم مسح كلمة المرور الحالية. متابعة؟')) return;
+          await CryptoAuth.reset();
+          location.reload();
+        };
+
+        btn.onclick = async () => {
+          err.textContent = '';
+          if (!CryptoAuth.isSupported()) {
+            err.textContent = 'التشفير غير متاح داخل هذا المتصفح المدمج. انسخ الرابط وافتحه في تطبيق Chrome مباشرة.';
+            return;
+          }
+          try {
+            btn.disabled = true;
+            if (CryptoAuth.hasAuth()) {
+              const pwd = loginInput.value.trim();
+              if (!pwd) throw new Error('أدخل كلمة المرور');
+              btn.textContent = 'جاري التحقق...';
+              await CryptoAuth.login(pwd);
+            } else {
+              const p1 = document.getElementById('newPassword').value.trim();
+              const p2 = document.getElementById('confirmPassword').value.trim();
+              if (p1.length < 4) throw new Error('كلمة المرور يجب أن تكون 4 أحرف على الأقل');
+              if (p1 !== p2) throw new Error('كلمتا المرور غير متطابقتين');
+              btn.textContent = 'جاري الإعداد...';
+              await CryptoAuth.setup(p1);
+            }
+            lockScreen.classList.remove('open');
+            btn.disabled = false;
+            if (!this._appStarted) {
+              this._appStarted = true;
+              this.startApp();
+            }
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = CryptoAuth.hasAuth() ? 'فتح التطبيق' : 'إنشاء وحماية التطبيق';
+            err.textContent = e.message || 'حدث خطأ';
+          }
+        };
+      },
+
+      startApp() {
+        this.renderSidebar();
+        this.showSection('personal');
+        this.bindEvents();
+      },
+
+      renderSidebar() {
+        const nav = document.getElementById('sectionsNav');
+        nav.innerHTML = Object.values(SCHEMAS).map(s => `
+          <button class="nav-item" data-section="${s.id}">
+            <span class="nav-icon">${s.icon}</span>
+            <span class="nav-label">${s.title}</span>
+            <span class="nav-count" id="count_${s.id}">0</span>
+          </button>
+        `).join('');
+        nav.querySelectorAll('.nav-item').forEach(btn => {
+          btn.addEventListener('click', () => this.showSection(btn.dataset.section));
+        });
+      },
+
+      bindEvents() {
+        document.getElementById('btnAdd').addEventListener('click', () => this.openForm());
+        document.getElementById('btnSaveForm').addEventListener('click', () => this.saveForm());
+        document.getElementById('btnCancelForm').addEventListener('click', () => this.closeForm());
+        document.getElementById('btnCloseModal').addEventListener('click', () => this.closeForm());
+        document.getElementById('btnPrintAll').addEventListener('click', () => this.exportPDF());
+        document.getElementById('formModal').addEventListener('click', (e) => {
+          if (e.target.id === 'formModal') this.closeForm();
+        });
+        document.getElementById('searchInput').addEventListener('input', () => this.renderSection());
+        document.getElementById('btnBackup').addEventListener('click', () => this.backup());
+        document.getElementById('btnRestore').addEventListener('click', () => this.restore());
+        document.getElementById('btnLock').addEventListener('click', () => {
+          if (confirm('سيتم قفل التطبيق. متابعة؟')) location.reload();
+        });
+      },
+
+      showSection(id) {
+        this.currentSection = id;
+        document.getElementById('searchInput').value = '';
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.section === id));
+        this.renderSection();
+      },
+
+      computePercent(schema, record) {
+        const total = schema.fields.length;
+        const filled = schema.fields.filter(f => {
+          const v = record.data[f.key];
+          return v !== undefined && v !== null && String(v).trim() !== '';
+        }).length;
+        return total ? Math.round((filled / total) * 100) : 100;
+      },
+
+      renderStats(schema, records) {
+        const bar = document.getElementById('statsBar');
+        if (!records.length) { bar.innerHTML = ''; return; }
+        const total = records.length;
+        const percents = records.map(r => this.computePercent(schema, r));
+        const avg = Math.round(percents.reduce((a, b) => a + b, 0) / total);
+        const complete = percents.filter(p => p === 100).length;
+        const incomplete = total - complete;
+        const totalFieldsAll = schema.fields.length * total;
+        const filledAll = records.reduce((sum, r) => sum + schema.fields.filter(f => {
+          const v = r.data[f.key];
+          return v !== undefined && v !== null && String(v).trim() !== '';
+        }).length, 0);
+        const overallPercent = totalFieldsAll ? Math.round((filledAll / totalFieldsAll) * 100) : 0;
+        bar.innerHTML = `
+          <div class="stat-card blue"><span class="stat-value">${total}</span><span class="stat-label">إجمالي السجلات</span></div>
+          <div class="stat-card"><span class="stat-value">${avg}%</span><span class="stat-label">متوسط اكتمال السجل</span></div>
+          <div class="stat-card green"><span class="stat-value">${complete}</span><span class="stat-label">سجلات مكتملة 100%</span></div>
+          <div class="stat-card red"><span class="stat-value">${incomplete}</span><span class="stat-label">سجلات ناقصة</span></div>
+          <div class="stat-card blue"><span class="stat-value">${overallPercent}%</span><span class="stat-label">نسبة اكتمال البيانات الكلية</span></div>
+        `;
+      },
+
+      renderSection() {
+        const query = document.getElementById('searchInput').value.trim();
+        const btnAdd = document.getElementById('btnAdd');
+        const btnPrintAll = document.getElementById('btnPrintAll');
+        btnAdd.style.display = query ? 'none' : '';
+        btnPrintAll.style.display = query ? 'none' : '';
+        if (query) {
+          document.getElementById('statsBar').innerHTML = '';
+          this.renderSearchResults(query);
+          return;
+        }
+        const schema = SCHEMAS[this.currentSection];
+        const records = Storage.getAll(this.currentSection);
+        document.getElementById('sectionTitle').textContent = schema.title;
+        document.getElementById('sectionIcon').textContent = schema.icon;
+        this.updateCounts();
+        this.renderStats(schema, records);
+        const container = document.getElementById('recordsList');
+        if (records.length === 0) {
+          container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><p>لا توجد سجلات في هذا القسم بعد</p><button class="btn btn-primary" id="emptyAddBtn">➕ إضافة أول سجل</button></div>`;
+          document.getElementById('emptyAddBtn').addEventListener('click', () => this.openForm());
+          return;
+        }
+        container.innerHTML = records.map(rec => this.renderRecordCard(schema, rec)).join('');
+        container.querySelectorAll('.record-card').forEach(card => {
+          card.addEventListener('click', (e) => {
+            if (e.target.closest('.card-action')) return;
+            this.openForm(card.dataset.id);
+          });
+        });
+        container.querySelectorAll('.btn-edit').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this.openForm(b.dataset.id); }));
+        container.querySelectorAll('.btn-print').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this.exportPDF(b.dataset.id); }));
+        container.querySelectorAll('.btn-delete').forEach(b => b.addEventListener('click', (e) => { e.stopPropagation(); this.confirmDelete(b.dataset.id); }));
+      },
+
+      renderRecordCard(schema, record) {
+        const primary = schema.fields.find(f => f.required) || schema.fields[0];
+        const title = record.data[primary.key] || 'سجل بدون عنوان';
+        const percent = this.computePercent(schema, record);
+        const isComplete = percent === 100;
+        const previewFields = schema.fields.filter(f => !f.sensitive && f.key !== primary.key && record.data[f.key] !== undefined && record.data[f.key] !== null && String(record.data[f.key]).trim() !== '').slice(0, 3);
+        return `
+          <div class="record-card ${isComplete ? 'complete' : ''}" data-id="${record.id}">
+            <div class="card-header">
+              <h3 class="card-title">${this.esc(title)}</h3>
+              <div class="card-actions">
+                <button class="card-action btn-print" data-id="${record.id}" title="طباعة / PDF">🖨️</button>
+                <button class="card-action btn-edit" data-id="${record.id}" title="تعديل">✏️</button>
+                <button class="card-action btn-delete" data-id="${record.id}" title="حذف">🗑️</button>
+              </div>
+            </div>
+            <div class="card-body">
+              ${previewFields.map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.esc(String(record.data[f.key]))}</div>`).join('')}
+            </div>
+            <div class="card-footer">
+              <div class="completion-bar"><div class="completion-fill" style="width:${percent}%"></div></div>
+              <span class="completion-text">${percent}%</span>
+            </div>
+          </div>`;
+      },
+
+      renderSearchResults(query) {
+        document.getElementById('sectionTitle').textContent = `نتائج البحث: "${query}"`;
+        document.getElementById('sectionIcon').textContent = '🔍';
+        const q = query.toLowerCase();
+        const results = [];
+        Object.values(SCHEMAS).forEach(schema => {
+          Storage.getAll(schema.id).forEach(rec => {
+            const matches = schema.fields.filter(f => !f.sensitive && rec.data[f.key] && String(rec.data[f.key]).toLowerCase().includes(q));
+            if (matches.length > 0) results.push({ schema, record: rec, matches });
+          });
+        });
+        const container = document.getElementById('recordsList');
+        if (results.length === 0) {
+          container.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div><p>لا توجد نتائج مطابقة لـ "${this.esc(query)}"</p></div>`;
+          return;
+        }
+        container.innerHTML = results.map(r => {
+          const { schema, record, matches } = r;
+          const primary = schema.fields.find(f => f.required) || schema.fields[0];
+          const title = record.data[primary.key] || 'سجل';
+          return `<div class="record-card" data-section="${schema.id}" data-id="${record.id}"><div class="card-section-badge">${schema.icon} ${schema.title}</div><h3 class="card-title">${this.esc(title)}</h3><div class="card-body">${matches.slice(0, 3).map(f => `<div class="preview-row"><span class="preview-label">${f.label}:</span> ${this.highlight(String(record.data[f.key]), query)}</div>`).join('')}</div></div>`;
+        }).join('');
+        container.querySelectorAll('.record-card').forEach(card => {
+          card.addEventListener('click', () => {
+            const sec = card.dataset.section;
+            const id = card.dataset.id;
+            document.getElementById('searchInput').value = '';
+            this.showSection(sec);
+            this.openForm(id);
+          });
+        });
+      },
+
+      async openForm(id = null) {
+        const schema = SCHEMAS[this.currentSection];
+        this.currentEditingId = id;
+        const record = id ? Storage.get(this.currentSection, id) : null;
+        const data = {};
+        if (record) {
+          for (const f of schema.fields) {
+            let val = record.data[f.key] ?? '';
+            if (f.sensitive && typeof val === 'string' && val.startsWith('ENC:')) {
+              try { val = await CryptoAuth.decryptText(val); } catch (e) { val = ''; }
+            }
+            data[f.key] = val;
+          }
+        }
+        document.getElementById('modalTitle').textContent = id ? 'تعديل السجل' : 'إضافة سجل جديد';
+        document.getElementById('modalSection').textContent = schema.title;
+        const form = document.getElementById('dynamicForm');
+        form.innerHTML = schema.fields.map(f => this.renderField(f, data[f.key])).join('');
+        document.getElementById('formModal').classList.add('open');
+        setTimeout(() => { const first = form.querySelector('input, select, textarea'); if (first) first.focus(); }, 100);
+      },
+
+      renderField(field, value = '') {
+        const req = field.required ? '<span class="required">*</span>' : '';
+        const val = value ?? '';
+        const label = `<label class="form-label">${field.label}${req}</label>`;
+        if (field.type === 'textarea') {
+          return `<div class="form-group">${label}<textarea class="form-control" name="${field.key}" rows="3" placeholder="${field.placeholder || ''}">${this.esc(String(val))}</textarea></div>`;
+        }
+        if (field.type === 'select') {
+          return `<div class="form-group">${label}<select class="form-control" name="${field.key}"><option value="">— اختر —</option>${field.options.map(o => `<option value="${this.esc(o)}" ${o === val ? 'selected' : ''}>${this.esc(o)}</option>`).join('')}</select></div>`;
+        }
+        return `<div class="form-group">${label}<input class="form-control" type="${field.type}" name="${field.key}" value="${this.esc(String(val))}" placeholder="${field.placeholder || ''}"></div>`;
+      },
+
+      async saveForm() {
+        const schema = SCHEMAS[this.currentSection];
+        const form = document.getElementById('dynamicForm');
+        const data = {};
+        let valid = true;
+        schema.fields.forEach(f => {
+          const input = form.querySelector(`[name="${f.key}"]`);
+          const value = input.value.trim();
+          if (f.required && !value) { valid = false; input.classList.add('error'); } else input.classList.remove('error');
+          data[f.key] = value;
+        });
+        if (!valid) { alert('يرجى ملء الحقول المطلوبة (المُعلّمة بـ *)'); return; }
+        const btnSave = document.getElementById('btnSaveForm');
+        btnSave.disabled = true;
+        const oldText = btnSave.textContent;
+        btnSave.textContent = 'جاري الحفظ...';
+        try {
+          for (const f of schema.fields) {
+            if (f.sensitive && data[f.key] !== '') data[f.key] = await CryptoAuth.encryptText(data[f.key]);
+          }
+          if (this.currentEditingId) await Storage.update(this.currentSection, this.currentEditingId, data);
+          else await Storage.add(this.currentSection, data);
+          this.closeForm();
+          this.renderSection();
+        } catch (e) {
+          alert('حدث خطأ أثناء الحفظ: ' + (e.message || e));
+        } finally {
+          btnSave.disabled = false;
+          btnSave.textContent = oldText;
+        }
+      },
+
+      closeForm() {
+        document.getElementById('formModal').classList.remove('open');
+        this.currentEditingId = null;
+      },
+
+      async confirmDelete(id) {
+        if (!confirm('هل أنت متأكد من حذف هذا السجل؟ لا يمكن التراجع.')) return;
+        await Storage.remove(this.currentSection, id);
+        this.renderSection();
+      },
+
+      updateCounts() {
+        Object.keys(SCHEMAS).forEach(id => {
+          const el = document.getElementById(`count_${id}`);
+          if (el) el.textContent = Storage.getAll(id).length;
+        });
+      },
+
+      backup() {
+        const json = Storage.export();
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const date = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `pfm_backup_${date}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      },
+
+      restore() {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,application/json';
+        input.onchange = (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          if (!confirm('سيتم استبدال جميع البيانات الحالية. هل تريد المتابعة؟')) return;
+          const reader = new FileReader();
+          reader.onload = async (ev) => {
+            try {
+              await Storage.import(ev.target.result);
+              alert('✅ تمت الاستعادة بنجاح');
+              this.showSection(this.currentSection);
+            } catch (err) { alert('❌ خطأ: ' + err.message); }
+          };
+          reader.readAsText(file);
+        };
+        input.click();
+      },
+
+      exportPDF(recordId = null) {
+        const schema = SCHEMAS[this.currentSection];
+        let records;
+        if (recordId) { const one = Storage.get(this.currentSection, recordId); records = one ? [one] : []; }
+        else records = Storage.getAll(this.currentSection);
+        if (records.length === 0) { alert('لا توجد سجلات للتصدير.'); return; }
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('ar-EG') + ' - ' + now.toLocaleTimeString('ar-EG');
+        const html = records.map(rec => {
+          const primary = schema.fields.find(f => f.required) || schema.fields[0];
+          const title = rec.data[primary.key] || 'سجل بدون عنوان';
+          const rows = schema.fields.map(f => {
+            const v = rec.data[f.key];
+            let display = (v !== undefined && v !== null && String(v).trim() !== '') ? this.esc(String(v)) : '—';
+            if (f.sensitive && typeof v === 'string' && v.startsWith('ENC:')) display = '(مشفر)';
+            return `<tr><td>${this.esc(f.label)}</td><td>${display}</td></tr>`;
+          }).join('');
+          return `<div class="print-record"><div class="print-header"><h1>PersonalFilesManager</h1><p>${this.esc(schema.title)} — ${this.esc(title)}</p><p>تاريخ التصدير: ${this.esc(dateStr)}</p></div><table class="print-table">${rows}</table><div class="print-footer">نظام إدارة الملفات الشخصية والتوثيق الإلكتروني</div></div>`;
+        }).join('');
+        document.getElementById('printArea').innerHTML = html;
+        setTimeout(() => window.print(), 200);
+      },
+
+      esc(str) {
+        return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      },
+
+      highlight(text, query) {
+        const escaped = this.esc(text);
+        const qEsc = this.esc(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return escaped.replace(new RegExp(`(${qEsc})`, 'gi'), '<mark>$1</mark>');
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => App.initLock());
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+      });
+    }
+  </script>
 </body>
 </html>

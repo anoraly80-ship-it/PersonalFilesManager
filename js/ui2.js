@@ -1,48 +1,159 @@
 Object.assign(App, {
+  renderFormWithData(data, id) {
+    const schema = SCHEMAS[this.currentSection];
+    this.currentEditingId = id;
+    document.getElementById('modalTitle').textContent = id ? 'تعديل السجل' : 'إضافة سجل جديد';
+    document.getElementById('modalSection').textContent = schema.title;
+    const form = document.getElementById('dynamicForm');
+
+    const boxes = [];
+    schema.fields.forEach(f => {
+      const bTitle = f.box || 'معلومات';
+      if (!boxes.length || boxes[boxes.length - 1].title !== bTitle) boxes.push({ title: bTitle, fields: [] });
+      boxes[boxes.length - 1].fields.push(f);
+    });
+
+    form.innerHTML = boxes.map(box => {
+      const singleGroup = box.fields.length === 1 && box.fields[0].type === 'group';
+      let addBtn = '';
+      if (singleGroup) {
+        const f = box.fields[0];
+        addBtn = `<button type="button" class="mini-add-btn" data-group-add="${f.key}" title="${f.addLabel || 'إضافة'}">+</button>`;
+      }
+      const bodyHtml = this.renderFieldsRow(box.fields, data, { singleGroup });
+      return `<div class="section-box">
+        <div class="section-box-header">
+          <span class="section-box-title">${this.esc(box.title)}</span>
+          ${addBtn}
+        </div>
+        <div class="section-box-body">${bodyHtml}</div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('formModal').classList.add('open');
+    this.updateConditional();
+    this.renumberAll();
+    this.updateReport();
+    setTimeout(() => {
+      const first = form.querySelector('input:not([readonly]):not([type=hidden]), select, textarea:not([readonly])');
+      if (first) first.focus();
+    }, 100);
+  },
+
+  renderFieldsRow(fields, data, opts = {}) {
+    let html = '';
+    let i = 0;
+    while (i < fields.length) {
+      const f = fields[i];
+      if (f.gridLabel) {
+        const groupFields = [f];
+        let j = i + 1;
+        while (j < fields.length && fields[j].hideLabel && fields[j].half) {
+          groupFields.push(fields[j]);
+          j++;
+        }
+        const inputs = groupFields.map(gf => this.renderBareInput(gf, data[gf.key])).join('');
+        html += `<div class="form-group"><label class="form-label">${this.esc(f.gridLabel)}</label><div class="field-grid2">${inputs}</div></div>`;
+        i = j;
+        continue;
+      }
+      const canPair = f.half && fields[i + 1] && fields[i + 1].half && !fields[i + 1].gridLabel && !f.showIf && !fields[i + 1].showIf;
+      if (canPair) {
+        html += `<div class="field-grid2">${this.renderField(f, data[f.key], opts)}${this.renderField(fields[i + 1], data[fields[i + 1].key], opts)}</div>`;
+        i += 2;
+      } else {
+        html += this.renderField(f, data[f.key], opts);
+        i += 1;
+      }
+    }
+    return html;
+  },
+
+  renderBareInput(field, value) {
+    const v = value ?? '';
+    const ph = this.esc(field.placeholder || '');
+    if (field.type === 'textarea') {
+      return `<textarea class="form-control" data-field="${field.key}" rows="2" placeholder="${ph}">${this.esc(String(v))}</textarea>`;
+    }
+    if (field.type === 'select') {
+      return `<select class="form-control" data-field="${field.key}"><option value="">— اختر —</option>${(field.options || []).map(o => `<option value="${this.esc(o)}" ${o === v ? 'selected' : ''}>${this.esc(o)}</option>`).join('')}</select>`;
+    }
+    return `<input class="form-control" type="${field.type || 'text'}" data-field="${field.key}" value="${this.esc(String(v))}" placeholder="${ph}">`;
+  },
+
   fieldWrap(field, inner) {
     const wrapAttr = field.showIf ? ` data-showif-key="${field.showIf.key}" data-showif-equals="${this.esc(field.showIf.equals)}"` : '';
     return `<div class="form-group"${wrapAttr}>${inner}</div>`;
   },
 
-  renderField(field, value) {
+  renderField(field, value, opts = {}) {
     const req = field.required ? '<span class="required">*</span>' : '';
-    const label = `<label class="form-label">${field.label}${req}</label>`;
+    const label = `<label class="form-label">${this.esc(field.label)}${req}</label>`;
+
     if (field.type === 'list') {
       const arr = Array.isArray(value) && value.length ? value : [''];
-      const rows = arr.map(v => this.renderListRow(field, v)).join('');
-      return this.fieldWrap(field, `${label}<div class="dyn-list" data-list="${field.key}">${rows}</div><button type="button" class="btn btn-outline btn-block btn-sm add-dyn" data-list-add="${field.key}">${field.addLabel || '➕ إضافة'}</button>`);
+      const rows = arr.map((v, idx) => this.renderListRow(field, v, idx > 0)).join('');
+      return this.fieldWrap(field, `<div class="label-row"><span class="form-label">${this.esc(field.label)}${req}</span><button type="button" class="mini-add-btn" data-list-add="${field.key}" title="${field.addLabel || 'إضافة'}">+</button></div><div class="dyn-list" data-list="${field.key}">${rows}</div>`);
     }
+
     if (field.type === 'group') {
       const arr = Array.isArray(value) && value.length ? value : [{}];
-      const rows = arr.map(v => this.renderGroupRow(field, v)).join('');
-      return this.fieldWrap(field, `${label} <span class="group-count" data-group-count="${field.key}"></span><div class="dyn-group" data-group="${field.key}">${rows}</div><button type="button" class="btn btn-outline btn-block btn-sm add-dyn" data-group-add="${field.key}">${field.addLabel || '➕ إضافة'}</button>`);
+      const rows = arr.map((v, idx) => this.renderGroupRow(field, v, idx > 0)).join('');
+      const inner = `<div class="dyn-group" data-group="${field.key}">${rows}</div>`;
+      if (opts.singleGroup) return this.fieldWrap(field, inner);
+      return this.fieldWrap(field, `<div class="label-row"><span class="form-label">${this.esc(field.label)}${req}</span><button type="button" class="mini-add-btn" data-group-add="${field.key}" title="${field.addLabel || 'إضافة'}">+</button></div>${inner}`);
     }
+
     if (field.type === 'coords') {
       return this.fieldWrap(field, `${label}<div class="coords-wrap"><input class="form-control" data-field="${field.key}" value="${this.esc(String(value ?? ''))}" placeholder="مثال: 15.3694, 44.1910"><div class="coords-btns"><button type="button" class="btn btn-outline btn-sm" data-coords-locate="${field.key}">📡 موقعي الحالي</button><button type="button" class="btn btn-outline btn-sm" data-coords-open="${field.key}">🗺️ فتح الخريطة</button></div></div>`);
     }
+
     if (field.type === 'report') {
       return this.fieldWrap(field, `${label}<textarea class="form-control report-box" id="autoReportBox" rows="10" readonly></textarea><button type="button" class="btn btn-outline btn-block btn-sm" id="btnCopyReport" style="margin-top:6px">📋 نسخ التقرير</button>`);
     }
+
     if (field.type === 'textarea') {
       return this.fieldWrap(field, `${label}<textarea class="form-control" data-field="${field.key}" rows="3" placeholder="${field.placeholder || ''}">${this.esc(String(value ?? ''))}</textarea>`);
     }
+
     if (field.type === 'select') {
       return this.fieldWrap(field, `${label}<select class="form-control" data-field="${field.key}"><option value="">— اختر —</option>${field.options.map(o => `<option value="${this.esc(o)}" ${o === value ? 'selected' : ''}>${this.esc(o)}</option>`).join('')}</select>`);
     }
+
     return this.fieldWrap(field, `${label}<input class="form-control" type="${field.type}" data-field="${field.key}" value="${this.esc(String(value ?? ''))}" placeholder="${field.placeholder || ''}">`);
   },
 
-  renderListRow(field, val) {
+  renderListRow(field, val, showRemove = false) {
     const v = String(val ?? '');
     const control = field.itemType === 'textarea'
       ? `<textarea class="form-control list-item" rows="2" placeholder="${this.esc(field.placeholder || '')}">${this.esc(v)}</textarea>`
       : `<input class="form-control list-item" type="${field.itemType || 'text'}" value="${this.esc(v)}" placeholder="${this.esc(field.placeholder || '')}">`;
-    return `<div class="dyn-row"><span class="dyn-num"></span>${control}<button type="button" class="dyn-remove" title="حذف">✖</button></div>`;
+    const rm = showRemove ? `<button type="button" class="dyn-remove" title="حذف">✕</button>` : '';
+    return `<div class="dyn-row"><span class="dyn-num"></span>${control}${rm}</div>`;
   },
 
-  renderGroupRow(field, item) {
-    const subs = field.template.map(sf => this.renderSubField(sf, item ? item[sf.key] : '')).join('');
-    return `<div class="group-row"><div class="group-row-header"><span>العنصر <span class="grp-num"></span></span><button type="button" class="group-remove" title="حذف">🗑️</button></div>${subs}</div>`;
+  renderGroupRow(field, item, showRemove = false) {
+    let subs = '';
+    const tpl = field.template;
+    let i = 0;
+    while (i < tpl.length) {
+      const sf = tpl[i];
+      if (sf.half && tpl[i + 1] && tpl[i + 1].half) {
+        subs += `<div class="sub-grid2">${this.renderSubField(sf, item ? item[sf.key] : '')}${this.renderSubField(tpl[i + 1], item ? item[tpl[i + 1].key] : '')}</div>`;
+        i += 2;
+      } else {
+        subs += this.renderSubField(sf, item ? item[sf.key] : '');
+        i += 1;
+      }
+    }
+    const rm = showRemove ? `<button type="button" class="group-remove" title="حذف">✕</button>` : '';
+    return `<div class="group-row">
+      <div class="group-row-header">
+        <span class="item-badge">العنصر <span class="grp-num"></span></span>
+        ${rm}
+      </div>
+      ${subs}
+    </div>`;
   },
 
   renderSubField(sf, val) {
@@ -60,14 +171,22 @@ Object.assign(App, {
     const field = SCHEMAS[this.currentSection].fields.find(f => f.key === key);
     if (!field) return;
     const container = document.querySelector(`#dynamicForm [data-list="${key}"]`);
-    if (container) container.insertAdjacentHTML('beforeend', this.renderListRow(field, ''));
+    if (container) {
+      container.insertAdjacentHTML('beforeend', this.renderListRow(field, '', true));
+      this.renumberAll();
+      this.updateReport();
+    }
   },
 
   addGroupRow(key) {
     const field = SCHEMAS[this.currentSection].fields.find(f => f.key === key);
     if (!field) return;
     const container = document.querySelector(`#dynamicForm [data-group="${key}"]`);
-    if (container) container.insertAdjacentHTML('beforeend', this.renderGroupRow(field, {}));
+    if (container) {
+      container.insertAdjacentHTML('beforeend', this.renderGroupRow(field, {}, true));
+      this.renumberAll();
+      this.updateReport();
+    }
   },
 
   renumberAll() {
@@ -78,19 +197,10 @@ Object.assign(App, {
       });
     });
     document.querySelectorAll('#dynamicForm [data-group]').forEach(group => {
-      const key = group.dataset.group;
-      const rows = group.querySelectorAll('.group-row');
-      rows.forEach((row, i) => {
+      group.querySelectorAll('.group-row').forEach((row, i) => {
         const n = row.querySelector('.grp-num');
         if (n) n.textContent = (i + 1);
       });
-      const countEl = document.querySelector(`[data-group-count="${key}"]`);
-      if (countEl) {
-        if (!rows.length) countEl.textContent = '';
-        else if (key === 'children') countEl.textContent = `(عدد الأولاد: ${rows.length})`;
-        else if (key === 'wives') countEl.textContent = `(عدد الزوجات: ${rows.length})`;
-        else countEl.textContent = `(عدد العناصر: ${rows.length})`;
-      }
     });
   },
 
@@ -144,7 +254,7 @@ Object.assign(App, {
     push('الأصل القبلي', data.tribalOrigin);
     push('تاريخ الميلاد', data.birthDate);
     const bp = [];
-    if (data.birthGovernorate) bp.push('المحافظة: ' + data.birthGovernorate);
+    if (data.birthGovernorate) bp.push('المحافظة/المدينة: ' + data.birthGovernorate);
     if (data.birthDirectorate) bp.push('المديرية: ' + data.birthDirectorate);
     if (data.birthSubdistrict) bp.push('العزلة: ' + data.birthSubdistrict);
     if (data.birthVillage) bp.push('القرية: ' + data.birthVillage);
@@ -155,8 +265,8 @@ Object.assign(App, {
     bullets('أرقام الهاتف', data.phones);
     bullets('البريد الإلكتروني', data.emails);
     const resLine = (label, name, coords) => { if (name || coords) lines.push(`${label}: ${name || '—'}${coords ? ` (الإحداثية: ${coords})` : ''}`); };
-    resLine('الإقامة الحالية', data.currentResidenceName, data.currentResidenceCoords);
-    resLine('الإقامة الأصلية', data.originResidenceName, data.originResidenceCoords);
+    resLine('مكان الإقامة الحالية', data.currentResidenceName, data.currentResidenceCoords);
+    resLine('مكان الإقامة الأصلية', data.originResidenceName, data.originResidenceCoords);
     if ((data.visitedWorkplaces || []).length) {
       lines.push('أماكن العمل التي يزورها:');
       data.visitedWorkplaces.forEach(w => { const p = []; if (w.info) p.push(w.info); if (w.coords) p.push('الإحداثية: ' + w.coords); lines.push('• ' + p.join(' | ')); });
@@ -180,7 +290,7 @@ Object.assign(App, {
       if (data.orgLeaveReason) lines.push('• سبب الانفصال: ' + data.orgLeaveReason);
     }
     bullets('العمل الحالي', data.currentRoles);
-    bullets('الأعمال والمهام مع جهة العمل/المؤسسة', data.orgTasks);
+    bullets('الأعمال والمهام مع الجهة/المؤسسة', data.orgTasks);
     bullets('أبرز الإنجازات', data.achievements);
     push('الحالة الاجتماعية', data.maritalStatus);
     if ((data.wives || []).length) {
@@ -261,23 +371,6 @@ Object.assign(App, {
       }
     }
     this.renderFormWithData(data, id);
-  },
-
-  renderFormWithData(data, id) {
-    const schema = SCHEMAS[this.currentSection];
-    this.currentEditingId = id;
-    document.getElementById('modalTitle').textContent = id ? 'تعديل السجل' : 'إضافة سجل جديد';
-    document.getElementById('modalSection').textContent = schema.title;
-    const form = document.getElementById('dynamicForm');
-    form.innerHTML = schema.fields.map(f => this.renderField(f, data[f.key])).join('');
-    document.getElementById('formModal').classList.add('open');
-    this.updateConditional();
-    this.renumberAll();
-    this.updateReport();
-    setTimeout(() => {
-      const first = form.querySelector('input:not([readonly]):not([type=hidden]), select, textarea:not([readonly])');
-      if (first) first.focus();
-    }, 100);
   },
 
   cancelForm() {
@@ -445,4 +538,4 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
   });
-        }
+                                    }

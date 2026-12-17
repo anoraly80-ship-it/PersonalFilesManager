@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pfm-cache-v9';
+const CACHE_NAME = 'pfm-cache-v10';
 const ASSETS = ['./', './index.html', './manifest.json', './css/main.css', './js/schemas.js', './js/storage.js', './js/ui1.js', './js/ui2.js'];
 
 self.addEventListener('install', (e) => {

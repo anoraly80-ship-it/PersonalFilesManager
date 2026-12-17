@@ -1,0 +1,104 @@
+DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1e3a5f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ملفاتي">
+  <title>PersonalFilesManager</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+
+  <div class="lock-screen" id="lockScreen">
+    <div class="lock-box">
+      <div class="lock-icon">🔐</div>
+      <h2 id="lockTitle">PersonalFilesManager</h2>
+      <p id="lockSubtitle">أدخل كلمة المرور للدخول</p>
+
+      <div id="lockSetupFields" style="display:none;">
+        <input type="password" id="newPassword" class="form-control lock-input" placeholder="كلمة المرور الجديدة">
+        <input type="password" id="confirmPassword" class="form-control lock-input" placeholder="تأكيد كلمة المرور">
+      </div>
+
+      <input type="password" id="loginPassword" class="form-control lock-input" placeholder="كلمة المرور">
+
+      <div class="lock-error" id="lockError"></div>
+      <button class="btn btn-primary btn-block" id="btnUnlock">فتح التطبيق</button>
+      <button class="btn btn-outline btn-block" id="btnResetLock" style="margin-top:8px;display:none;">نسيت كلمة المرور / إعادة تعيين</button>
+    </div>
+  </div>
+
+  <div class="app">
+    <header class="app-header">
+      <div class="header-brand">
+        <span class="brand-icon">📁</span>
+        <div>
+          <h1 class="brand-title">PersonalFilesManager</h1>
+          <p class="brand-subtitle">نظام إدارة الملفات الشخصية</p>
+        </div>
+      </div>
+      <div class="header-search">
+        <input type="search" id="searchInput" class="search-input" placeholder="🔍 بحث في كل السجلات...">
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <nav class="sections-nav" id="sectionsNav"></nav>
+        <div class="sidebar-footer">
+          <button class="btn btn-outline btn-block" id="btnBackup">💾 نسخة احتياطية</button>
+          <button class="btn btn-outline btn-block" id="btnRestore">📥 استعادة</button>
+          <button class="btn btn-outline btn-block" id="btnLock">🔒 قفل التطبيق</button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <div class="section-header">
+          <div class="section-title-wrap">
+            <span class="section-icon" id="sectionIcon">📁</span>
+            <h2 class="section-title" id="sectionTitle">السجل الشامل</h2>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-outline" id="btnPrintAll">🖨️ تصدير PDF</button>
+            <button class="btn btn-primary" id="btnAdd">➕ إضافة سجل</button>
+          </div>
+        </div>
+
+        <div class="stats-bar" id="statsBar"></div>
+        <div class="records-list" id="recordsList"></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal" id="formModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h3 id="modalTitle">إضافة سجل جديد</h3>
+          <p class="modal-section" id="modalSection"></p>
+        </div>
+        <button class="modal-close" id="btnCloseModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="dynamicForm"></form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="btnCancelForm">إلغاء</button>
+        <button class="btn btn-primary" id="btnSaveForm">حفظ</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="printArea" class="print-area"></div>
+
+  <script src="js/schemas.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

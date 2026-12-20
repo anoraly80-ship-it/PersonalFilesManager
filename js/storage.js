@@ -25,70 +25,216 @@ const CryptoAuth = {
     return arr.buffer;
   },
 
-  async deriveKey(password, saltB64) {
+  randBytes(n) {
+    const a = new Uint8Array(n);
+    crypto.getRandomValues(a);
+    return a;
+  },
+
+  makeRecoveryKey() {
+    const bytes = this.randBytes(24);
+    return this.bufToB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+
+  async deriveWrapKey(secret, saltB64) {
     const enc = new TextEncoder();
     const salt = new Uint8Array(this.b64ToBuf(saltB64));
-    const baseKey = await crypto.subtle.importKey(
-      'raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']
+    const base = await crypto.subtle.importKey(
+      'raw', enc.encode(String(secret)), 'PBKDF2', false, ['deriveKey']
     );
     return crypto.subtle.deriveKey(
       { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
-      baseKey,
+      base,
       { name: 'AES-GCM', length: 256 },
       false,
       ['encrypt', 'decrypt']
     );
   },
 
+  async wrapDek(rawDek, wrapKey) {
+    const iv = this.randBytes(12);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, rawDek);
+    return { iv: this.bufToB64(iv), ct: this.bufToB64(ct) };
+  },
+
+  async unwrapDek(wrapped, wrapKey) {
+    const iv = new Uint8Array(this.b64ToBuf(wrapped.iv));
+    const ct = this.b64ToBuf(wrapped.ct);
+    const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, wrapKey, ct);
+    return new Uint8Array(raw);
+  },
+
+  async importDek(raw) {
+    return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  },
+
   hasAuth() {
     return !!localStorage.getItem(AUTH_KEY);
+  },
+
+  getAuthObj() {
+    try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; }
+  },
+
+  isLegacyAuth(auth) {
+    return !!(auth && !auth.v);
   },
 
   async setup(password) {
     password = String(password || '').trim();
     if (!this.isSupported()) throw new Error('التشفير غير مدعوم هنا');
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const saltB64 = this.bufToB64(salt);
-    const key = await this.deriveKey(password, saltB64);
+    if (password.length < 4) throw new Error('كلمة المرور يجب أن تكون 4 أحرف على الأقل');
 
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      new TextEncoder().encode('PFM_VERIFY_OK')
-    );
+    const saltPw = this.bufToB64(this.randBytes(16));
+    const saltRk = this.bufToB64(this.randBytes(16));
+    const recoveryKey = this.makeRecoveryKey();
+    const rawDek = this.randBytes(32);
+
+    const kWp = await this.deriveWrapKey(password, saltPw);
+    const kRk = await this.deriveWrapKey(recoveryKey, saltRk);
+    const wrappedPw = await this.wrapDek(rawDek, kWp);
+    const wrappedRk = await this.wrapDek(rawDek, kRk);
 
     const auth = {
-      salt: saltB64,
-      iv: this.bufToB64(iv),
-      verify: this.bufToB64(ct),
+      v: 2,
+      saltPw, wrappedPw,
+      saltRk, wrappedRk,
       createdAt: new Date().toISOString()
     };
     localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
-    this.key = key;
-    return true;
+    this.key = await this.importDek(rawDek);
+    return { recoveryKey };
   },
 
   async login(password) {
     password = String(password || '').trim();
     if (!this.isSupported()) throw new Error('التشفير غير مدعوم هنا');
-    const raw = localStorage.getItem(AUTH_KEY);
-    if (!raw) throw new Error('لم يتم إعداد كلمة المرور بعد');
-    const auth = JSON.parse(raw);
-    const key = await this.deriveKey(password, auth.salt);
+    const auth = this.getAuthObj();
+    if (!auth) throw new Error('لم يتم إعداد كلمة المرور بعد');
+
+    if (this.isLegacyAuth(auth)) {
+      let oldKey;
+      try {
+        oldKey = await this.deriveWrapKey(password, auth.salt);
+        const iv = new Uint8Array(this.b64ToBuf(auth.iv));
+        const ct = this.b64ToBuf(auth.verify);
+        const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, oldKey, ct);
+        if (new TextDecoder().decode(dec) !== 'PFM_VERIFY_OK') throw new Error('bad');
+      } catch (e) {
+        throw new Error('كلمة المرور غير صحيحة');
+      }
+      const recoveryKey = await this.migrateLegacy(password, oldKey);
+      return { recoveryKey };
+    }
 
     try {
-      const iv = new Uint8Array(this.b64ToBuf(auth.iv));
-      const ct = this.b64ToBuf(auth.verify);
-      const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
-      const text = new TextDecoder().decode(dec);
-      if (text !== 'PFM_VERIFY_OK') throw new Error('bad');
-      this.key = key;
-      return true;
+      const kWp = await this.deriveWrapKey(password, auth.saltPw);
+      const raw = await this.unwrapDek(auth.wrappedPw, kWp);
+      this.key = await this.importDek(raw);
+      return { recoveryKey: null };
     } catch (e) {
-      console.error('Login decrypt error:', e);
       throw new Error('كلمة المرور غير صحيحة');
     }
+  },
+
+  async loginWithRecovery(recoveryKey) {
+    recoveryKey = String(recoveryKey || '').trim();
+    if (!this.isSupported()) throw new Error('التشفير غير مدعوم هنا');
+    const auth = this.getAuthObj();
+    if (!auth || this.isLegacyAuth(auth)) throw new Error('مفتاح الاسترداد غير متاح لهذا الإعداد');
+    try {
+      const kRk = await this.deriveWrapKey(recoveryKey, auth.saltRk);
+      const raw = await this.unwrapDek(auth.wrappedRk, kRk);
+      this.key = await this.importDek(raw);
+      return { recoveryKey: null };
+    } catch (e) {
+      throw new Error('مفتاح الاسترداد غير صحيح');
+    }
+  },
+
+  async decryptSensitiveFields(section, data) {
+    const schema = (typeof SCHEMAS !== 'undefined') ? SCHEMAS[section] : null;
+    if (!schema) return data;
+    for (const f of schema.fields) {
+      if (!f.sensitive) continue;
+      const v = data[f.key];
+      if (f.type === 'list' && Array.isArray(v)) {
+        const out = [];
+        for (const x of v) {
+          if (typeof x === 'string' && x.startsWith('ENC:')) {
+            try { out.push(await this.decryptText(x)); } catch (e) { out.push(''); }
+          } else out.push(x);
+        }
+        data[f.key] = out;
+      } else if (typeof v === 'string' && v.startsWith('ENC:')) {
+        try { data[f.key] = await this.decryptText(v); } catch (e) { data[f.key] = ''; }
+      }
+    }
+    return data;
+  },
+
+  async migrateLegacy(password, oldKey) {
+    this.key = oldKey;
+
+    let rows = [];
+    try { rows = await idbGetAll(STORE_RECORDS); } catch (e) { rows = []; }
+
+    const cache = {};
+    for (const r of rows) {
+      let data;
+      if (r.enc) {
+        try { data = JSON.parse(await this.decryptText(r.enc)); } catch (e) { data = {}; }
+      } else {
+        data = r.data || {};
+      }
+      data = await this.decryptSensitiveFields(r.section, data);
+      cache[r.section] = cache[r.section] || [];
+      cache[r.section].push({
+        id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, data
+      });
+    }
+
+    if (rows.length === 0) {
+      try {
+        const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        for (const sec of Object.keys(local)) {
+          for (const rec of (local[sec] || [])) {
+            let data = rec.data || {};
+            data = await this.decryptSensitiveFields(sec, data);
+            cache[sec] = cache[sec] || [];
+            cache[sec].push({
+              id: rec.id || ('r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)),
+              createdAt: rec.createdAt, updatedAt: rec.updatedAt, data
+            });
+          }
+        }
+        if (Object.keys(cache).length) localStorage.removeItem(STORAGE_KEY);
+      } catch (e) {}
+    }
+
+    const saltPw = this.bufToB64(this.randBytes(16));
+    const saltRk = this.bufToB64(this.randBytes(16));
+    const recoveryKey = this.makeRecoveryKey();
+    const rawDek = this.randBytes(32);
+
+    const kWp = await this.deriveWrapKey(password, saltPw);
+    const kRk = await this.deriveWrapKey(recoveryKey, saltRk);
+    const wrappedPw = await this.wrapDek(rawDek, kWp);
+    const wrappedRk = await this.wrapDek(rawDek, kRk);
+
+    const auth = {
+      v: 2,
+      saltPw, wrappedPw,
+      saltRk, wrappedRk,
+      createdAt: new Date().toISOString()
+    };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+    this.key = await this.importDek(rawDek);
+
+    Storage._cache = cache;
+    Storage._loaded = true;
+    await Storage._saveToIDB();
+    return recoveryKey;
   },
 
   async reset() {
@@ -98,7 +244,7 @@ const CryptoAuth = {
 
   async encryptText(plain) {
     if (!this.key) throw new Error('التطبيق مقفل');
-    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const iv = this.randBytes(12);
     const ct = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
       this.key,
@@ -180,37 +326,36 @@ const Storage = {
 
   async init() {
     await openIDB();
-
     const rows = await idbGetAll(STORE_RECORDS);
+
     if (rows.length > 0) {
-      this._cache = this._organize(rows);
+      const data = {};
+      let needRewrite = false;
+      for (const r of rows) {
+        let recData;
+        if (r.enc) {
+          recData = JSON.parse(await CryptoAuth.decryptText(r.enc));
+        } else {
+          recData = r.data || {};
+          needRewrite = true;
+        }
+        data[r.section] = data[r.section] || [];
+        data[r.section].push({
+          id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, data: recData
+        });
+      }
+      this._cache = data;
       this._loaded = true;
+      if (needRewrite) await this._saveToIDB();
       return true;
     }
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1500);
-      const res = await fetch('/api/load', { cache: 'no-store', signal: controller.signal });
-      clearTimeout(timer);
-
-      if (res.ok) {
-        const json = await res.json();
-        if (json.ok && json.data && Object.keys(json.data).length > 0) {
-          this._cache = json.data;
-          this._loaded = true;
-          await this._saveToIDB();
-          if (json.auth) localStorage.setItem(AUTH_KEY, json.auth);
-          return true;
-        }
-      }
-    } catch (e) {}
-
-    try {
-      const localData = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-      if (Object.keys(localData).length > 0) {
-        this._cache = localData;
+      const local = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      if (Object.keys(local).length > 0) {
+        this._cache = local;
         this._loaded = true;
+        localStorage.removeItem(STORAGE_KEY);
         await this._saveToIDB();
         return true;
       }
@@ -221,40 +366,25 @@ const Storage = {
     return true;
   },
 
-  _organize(rows) {
-    const data = {};
-    rows.forEach((r) => {
-      data[r.section] = data[r.section] || [];
-      data[r.section].push({
-        id: r.id,
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-        data: r.data
-      });
-    });
-    return data;
-  },
-
-  _flatten() {
-    const records = [];
-    Object.keys(this._cache).forEach((section) => {
-      (this._cache[section] || []).forEach((rec) => {
-        records.push({
+  async _saveToIDB() {
+    const rows = [];
+    const sections = Object.keys(this._cache || {});
+    for (const section of sections) {
+      const list = this._cache[section] || [];
+      for (const rec of list) {
+        const enc = await CryptoAuth.encryptText(JSON.stringify(rec.data || {}));
+        rows.push({
           id: rec.id,
           section: section,
-          data: rec.data || {},
           createdAt: rec.createdAt,
-          updatedAt: rec.updatedAt
+          updatedAt: rec.updatedAt,
+          v: 2,
+          enc: enc
         });
-      });
-    });
-    return records;
-  },
-
-  async _saveToIDB() {
-    const records = this._flatten();
+      }
+    }
     await idbClear(STORE_RECORDS);
-    await idbPutAll(STORE_RECORDS, records);
+    await idbPutAll(STORE_RECORDS, rows);
   },
 
   load() {
@@ -308,7 +438,7 @@ const Storage = {
   export() {
     return JSON.stringify({
       app: 'PersonalFilesManager',
-      version: '3.0',
+      version: '4.0',
       exportedAt: new Date().toISOString(),
       data: this.load()
     }, null, 2);
@@ -317,12 +447,19 @@ const Storage = {
   async import(json) {
     let parsed;
     try { parsed = JSON.parse(json); }
-    catch { throw new Error('الملف ليس بصيغة JSON صالحة'); }
+    catch (e) { throw new Error('الملف ليس بصيغة JSON صالحة'); }
 
     if (parsed.app !== 'PersonalFilesManager')
       throw new Error('هذا الملف لا يخص PersonalFilesManager');
 
     await this.save(parsed.data || {});
     return true;
+  },
+
+  async wipeAll() {
+    try { await idbClear(STORE_RECORDS); } catch (e) {}
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    this._cache = {};
+    this._loaded = false;
   }
 };

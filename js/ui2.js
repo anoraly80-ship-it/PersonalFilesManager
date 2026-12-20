@@ -1,3 +1,4 @@
+// ===== بداية الملف =====
 Object.assign(App, {
   renderFormWithData(data, id) {
     const schema = SCHEMAS[this.currentSection];
@@ -539,8 +540,9 @@ Object.assign(App, {
 });
 
 function bootPFM() {
-  if (window.App && typeof App.initLock === 'function') {
-    if (!App._booted) { App._booted = true; App.initLock(); }
+  if (typeof App !== 'undefined' && typeof App.initLock === 'function' && !App._booted) {
+    App._booted = true;
+    App.initLock();
   }
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPFM);
@@ -548,6 +550,6 @@ else bootPFM();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => console.warn(e));
   });
 }

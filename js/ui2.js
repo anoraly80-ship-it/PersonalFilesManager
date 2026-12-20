@@ -1,4 +1,3 @@
-// ===== بداية الملف =====
 Object.assign(App, {
   renderFormWithData(data, id) {
     const schema = SCHEMAS[this.currentSection];
@@ -459,18 +458,30 @@ Object.assign(App, {
     });
   },
 
-  backup() {
-    const json = Storage.export();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const date = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = `pfm_backup_${date}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  async backup() {
+    try {
+      const p1 = prompt('أدخل كلمة مرور لتشفير النسخة الاحتياطية (مستقلة عن كلمة مرور التطبيق):');
+      if (p1 === null) return;
+      const pwd = p1.trim();
+      if (pwd.length < 4) { alert('كلمة مرور النسخة يجب أن تكون 4 أحرف على الأقل'); return; }
+      const p2 = prompt('أعد إدخال كلمة مرور النسخة الاحتياطية للتأكيد:');
+      if (p2 === null) return;
+      if (p2.trim() !== pwd) { alert('كلمتا المرور غير متطابقتين'); return; }
+      const json = await Storage.exportEncrypted(pwd);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const date = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `pfm_backup_encrypted_${date}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      alert('✅ تم إنشاء نسخة احتياطية مشفرة. احفظ كلمة مرورها في مكان آمن.');
+    } catch (e) {
+      alert('❌ خطأ أثناء إنشاء النسخة: ' + (e.message || e));
+    }
   },
 
   restore() {
@@ -480,11 +491,21 @@ Object.assign(App, {
     input.onchange = (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      if (!confirm('سيتم استبدال جميع البيانات الحالية. هل تريد المتابعة؟')) return;
       const reader = new FileReader();
       reader.onload = async (ev) => {
+        const text = ev.target.result;
+        let parsed;
+        try { parsed = JSON.parse(text); }
+        catch (err) { alert('❌ الملف ليس بصيغة JSON صالحة'); return; }
+        let pwd = null;
+        if (parsed.encrypted) {
+          pwd = prompt('هذه النسخة الاحتياطية مشفرة. أدخل كلمة مرور النسخة الاحتياطية:');
+          if (pwd === null) return;
+          if (!pwd.trim()) { alert('كلمة المرور مطلوبة'); return; }
+        }
+        if (!confirm('سيتم استبدال جميع البيانات الحالية. هل تريد المتابعة؟')) return;
         try {
-          await Storage.import(ev.target.result);
+          await Storage.import(text, pwd);
           alert('✅ تمت الاستعادة بنجاح');
           this.showSection(this.currentSection);
         } catch (err) { alert('❌ خطأ: ' + err.message); }

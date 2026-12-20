@@ -1,4 +1,3 @@
-const SCHEMAS = {
   personal: {
     id: 'personal',
     title: 'السجل الشامل',
@@ -7,6 +6,8 @@ const SCHEMAS = {
       { key: 'fullName', label: 'الاسم الكامل', type: 'text', required: true, placeholder: 'الاسم الرباعي', box: 'المعلومات الشخصية والأصل' },
       { key: 'nicknames', label: 'الكنية', type: 'list', itemType: 'text', placeholder: 'الكنية', addLabel: 'إضافة كنية', box: 'المعلومات الشخصية والأصل' },
       { key: 'tribalOrigin', label: 'الأصل القبلي', type: 'text', box: 'المعلومات الشخصية والأصل' },
+      { key: 'previousPartyOrientation', label: 'التوجه الحزبي السابق', type: 'text', box: 'المعلومات الشخصية والأصل' },
+      { key: 'currentPartyOrientation', label: 'التوجه الحزبي الحالي', type: 'text', box: 'المعلومات الشخصية والأصل' },
 
       { key: 'birthDate', label: 'تاريخ الميلاد', type: 'date', required: true, box: 'الميلاد ومكان الميلاد' },
       { key: 'birthGovernorate', label: 'المحافظة / المدينة', type: 'text', half: true, hideLabel: true, gridLabel: 'مكان الميلاد', placeholder: 'المحافظة / المدينة', box: 'الميلاد ومكان الميلاد' },
@@ -102,6 +103,17 @@ const SCHEMAS = {
       {
         key: 'firstRelatives', label: 'الأقارب من الدرجة الأولى', type: 'group',
         box: 'الأقارب من الدرجة الأولى',
+        addLabel: 'إضافة قريب',
+        template: [
+          { key: 'name', label: 'اسم القريب', type: 'text' },
+          { key: 'relation', label: 'صلة القرابة', type: 'text', half: true },
+          { key: 'work', label: 'العمل الذي يقوم به', type: 'text', half: true }
+        ]
+      },
+
+      {
+        key: 'secondRelatives', label: 'المقربون من الدرجة الثانية', type: 'group',
+        box: 'المقربون من الدرجة الثانية',
         addLabel: 'إضافة قريب',
         template: [
           { key: 'name', label: 'اسم القريب', type: 'text' },

@@ -10,60 +10,112 @@ const App = {
     const lockScreen = document.getElementById('lockScreen');
     const setupFields = document.getElementById('lockSetupFields');
     const loginInput = document.getElementById('loginPassword');
+    const recoveryInput = document.getElementById('recoveryKeyInput');
     const btn = document.getElementById('btnUnlock');
     const resetBtn = document.getElementById('btnResetLock');
+    const useRecoveryBtn = document.getElementById('btnUseRecovery');
     const err = document.getElementById('lockError');
     const sub = document.getElementById('lockSubtitle');
     const hasAuth = CryptoAuth.hasAuth();
+    let recoveryMode = false;
+
     if (hasAuth) {
       setupFields.style.display = 'none';
       loginInput.style.display = '';
+      recoveryInput.style.display = 'none';
       resetBtn.style.display = '';
+      if (useRecoveryBtn) useRecoveryBtn.style.display = '';
       sub.textContent = 'أدخل كلمة المرور للدخول إلى ملفاتك';
       btn.textContent = 'فتح التطبيق';
     } else {
       setupFields.style.display = '';
       loginInput.style.display = 'none';
+      recoveryInput.style.display = 'none';
       resetBtn.style.display = 'none';
+      if (useRecoveryBtn) useRecoveryBtn.style.display = 'none';
       sub.textContent = 'أنشئ كلمة مرور لحماية ملفاتك (لا تنساها)';
       btn.textContent = 'إنشاء وحماية التطبيق';
     }
+
     lockScreen.classList.add('open');
-    Storage.init().catch(e => console.warn('Storage init error', e));
+
+    const showRecovery = (rk) => {
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(rk); } catch (e) {}
+      prompt('⚠️ مفتاح الاسترداد (يظهر مرة واحدة فقط). احفظه في مكان آمن ولا تشاركه:\n(إن أمكن تم نسخه إلى الحافظة)', rk);
+    };
 
     resetBtn.onclick = async () => {
-      if (!confirm('سيتم مسح كلمة المرور الحالية. متابعة؟')) return;
+      if (!confirm('سيتم مسح كلمة المرور وجميع البيانات نهائياً. هل أنت متأكد؟')) return;
+      if (!confirm('تأكيد أخير: لا يمكن التراجع عن مسح البيانات. متابعة؟')) return;
       await CryptoAuth.reset();
+      await Storage.wipeAll();
       location.reload();
     };
+
+    if (useRecoveryBtn) {
+      useRecoveryBtn.onclick = () => {
+        if (!CryptoAuth.hasAuth()) return;
+        recoveryMode = !recoveryMode;
+        err.textContent = '';
+        if (recoveryMode) {
+          setupFields.style.display = 'none';
+          loginInput.style.display = 'none';
+          recoveryInput.style.display = '';
+          useRecoveryBtn.textContent = '↩️ العودة إلى كلمة المرور';
+          sub.textContent = 'أدخل مفتاح الاسترداد لفتح التطبيق';
+          btn.textContent = 'فتح باستخدام مفتاح الاسترداد';
+        } else {
+          loginInput.style.display = '';
+          recoveryInput.style.display = 'none';
+          useRecoveryBtn.textContent = '🔑 استخدام مفتاح الاسترداد';
+          sub.textContent = 'أدخل كلمة المرور للدخول إلى ملفاتك';
+          btn.textContent = 'فتح التطبيق';
+        }
+      };
+    }
 
     btn.onclick = async () => {
       err.textContent = '';
       if (!CryptoAuth.isSupported()) {
-        err.textContent = 'التشفير غير متاح هنا. انسخ الرابط وافتحه في تطبيق Chrome مباشرة.';
+        err.textContent = 'التشفير غير متاح هنا. افتح الرابط في تطبيق Chrome مباشرة.';
         return;
       }
       try {
         btn.disabled = true;
-        if (CryptoAuth.hasAuth()) {
-          const pwd = loginInput.value.trim();
-          if (!pwd) throw new Error('أدخل كلمة المرور');
-          btn.textContent = 'جاري التحقق...';
-          await CryptoAuth.login(pwd);
-        } else {
+        let res = null;
+
+        if (!CryptoAuth.hasAuth()) {
           const p1 = document.getElementById('newPassword').value.trim();
           const p2 = document.getElementById('confirmPassword').value.trim();
           if (p1.length < 4) throw new Error('كلمة المرور يجب أن تكون 4 أحرف على الأقل');
           if (p1 !== p2) throw new Error('كلمتا المرور غير متطابقتين');
           btn.textContent = 'جاري الإعداد...';
-          await CryptoAuth.setup(p1);
+          res = await CryptoAuth.setup(p1);
+        } else if (recoveryMode) {
+          const rk = recoveryInput.value.trim();
+          if (!rk) throw new Error('أدخل مفتاح الاسترداد');
+          btn.textContent = 'جاري التحقق...';
+          res = await CryptoAuth.loginWithRecovery(rk);
+        } else {
+          const pwd = loginInput.value.trim();
+          if (!pwd) throw new Error('أدخل كلمة المرور');
+          btn.textContent = 'جاري التحقق...';
+          res = await CryptoAuth.login(pwd);
         }
+
+        if (res && res.recoveryKey) showRecovery(res.recoveryKey);
+
+        btn.textContent = 'جاري تحميل البيانات...';
+        await Storage.init();
+
         lockScreen.classList.remove('open');
         btn.disabled = false;
         if (!this._appStarted) { this._appStarted = true; this.startApp(); }
       } catch (e) {
         btn.disabled = false;
-        btn.textContent = CryptoAuth.hasAuth() ? 'فتح التطبيق' : 'إنشاء وحماية التطبيق';
+        if (!CryptoAuth.hasAuth()) btn.textContent = 'إنشاء وحماية التطبيق';
+        else if (recoveryMode) btn.textContent = 'فتح باستخدام مفتاح الاسترداد';
+        else btn.textContent = 'فتح التطبيق';
         err.textContent = e.message || 'حدث خطأ';
       }
     };

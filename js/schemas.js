@@ -1,3 +1,4 @@
+const SCHEMAS = {
   personal: {
     id: 'personal',
     title: 'السجل الشامل',

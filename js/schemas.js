@@ -74,7 +74,7 @@
       { key: 'orgLeaveDate', label: 'تاريخ الانفصال عن الجهة', type: 'date', half: true, box: 'العمل والمهام مع الجهة/المؤسسة' },
       { key: 'orgLeaveReason', label: 'سبب الانفصال', type: 'textarea', box: 'العمل والمهام مع الجهة/المؤسسة' },
       { key: 'currentRoles', label: 'العمل الحالي', type: 'list', itemType: 'textarea', placeholder: 'العمل الحالي', addLabel: 'إضافة عمل حالي', box: 'العمل والمهام مع الجهة/المؤسسة' },
-      { key: 'orgTasks', label: 'الأعمال والمهام مع الجهة/المؤسسة', type: 'list', itemType: 'textarea', placeholder: 'المهمة', addLabel: 'إضافة مهمة', box: 'العمل والمهام مع الجهة/المؤسسة' },
+      { key: 'orgTasks', label: 'الأعمال والمهام مع الجهة', type: 'list', itemType: 'textarea', placeholder: 'المهمة', addLabel: 'إضافة مهمة', box: 'العمل والمهام مع الجهة/المؤسسة' },
       { key: 'achievements', label: 'أبرز الإنجازات', type: 'list', itemType: 'textarea', placeholder: 'الإنجاز', addLabel: 'إضافة إنجاز', box: 'العمل والمهام مع الجهة/المؤسسة' },
 
       { key: 'maritalStatus', label: 'الحالة الاجتماعية', type: 'select', options: ['أعزب', 'متزوج', 'مطلق', 'أرمل'], box: 'الحالة الاجتماعية والزوجات' },

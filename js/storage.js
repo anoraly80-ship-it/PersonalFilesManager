@@ -444,10 +444,50 @@ const Storage = {
     }, null, 2);
   },
 
-  async import(json) {
+  async exportEncrypted(password) {
+    password = String(password || '').trim();
+    if (password.length < 4) throw new Error('كلمة مرور النسخة الاحتياطية يجب أن تكون 4 أحرف على الأقل');
+    if (!CryptoAuth.isSupported()) throw new Error('التشفير غير مدعوم هنا');
+    const payload = {
+      app: 'PersonalFilesManager',
+      version: '4.1',
+      exportedAt: new Date().toISOString(),
+      data: this.load()
+    };
+    const saltB64 = CryptoAuth.bufToB64(CryptoAuth.randBytes(16));
+    const key = await CryptoAuth.deriveWrapKey(password, saltB64);
+    const iv = CryptoAuth.randBytes(12);
+    const plainBytes = new TextEncoder().encode(JSON.stringify(payload));
+    const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+    return JSON.stringify({
+      app: 'PersonalFilesManager',
+      version: '4.1',
+      encrypted: true,
+      kdf: 'PBKDF2-SHA256-100000',
+      salt: saltB64,
+      iv: CryptoAuth.bufToB64(iv),
+      ciphertext: CryptoAuth.bufToB64(ctBuf)
+    }, null, 2);
+  },
+
+  async import(json, backupPassword = null) {
     let parsed;
     try { parsed = JSON.parse(json); }
     catch (e) { throw new Error('الملف ليس بصيغة JSON صالحة'); }
+
+    if (parsed.encrypted) {
+      if (!backupPassword) throw new Error('هذه النسخة مشفرة، أدخل كلمة المرور');
+      if (!CryptoAuth.isSupported()) throw new Error('فك التشفير غير مدعوم هنا');
+      try {
+        const key = await CryptoAuth.deriveWrapKey(String(backupPassword).trim(), parsed.salt);
+        const iv = new Uint8Array(CryptoAuth.b64ToBuf(parsed.iv));
+        const ct = CryptoAuth.b64ToBuf(parsed.ciphertext);
+        const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+        parsed = JSON.parse(new TextDecoder().decode(dec));
+      } catch (e) {
+        throw new Error('كلمة مرور النسخة الاحتياطية غير صحيحة');
+      }
+    }
 
     if (parsed.app !== 'PersonalFilesManager')
       throw new Error('هذا الملف لا يخص PersonalFilesManager');

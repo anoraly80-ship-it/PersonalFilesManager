@@ -1,4 +1,4 @@
-Object.assign(App, {
+// ⚠️ ضع هنا السطر الأول من ملفك كما هو (مثال: const UI = { )
   renderFormWithData(data, id) {
     const schema = SCHEMAS[this.currentSection];
     this.currentEditingId = id;
@@ -252,6 +252,8 @@ Object.assign(App, {
     push('الاسم الكامل', data.fullName);
     bullets('الكنى', data.nicknames);
     push('الأصل القبلي', data.tribalOrigin);
+    push('التوجيه الحزبي السابق', data.previousPartyOrientation);
+    push('التوجيه الحزبي الحالي', data.currentPartyOrientation);
     push('تاريخ الميلاد', data.birthDate);
     const bp = [];
     if (data.birthGovernorate) bp.push('المحافظة/المدينة: ' + data.birthGovernorate);
@@ -304,6 +306,10 @@ Object.assign(App, {
     if ((data.firstRelatives || []).length) {
       lines.push('الأقارب من الدرجة الأولى:');
       data.firstRelatives.forEach(r => { const p = []; if (r.name) p.push(r.name); if (r.relation) p.push('صلة القرابة: ' + r.relation); if (r.work) p.push('العمل: ' + r.work); lines.push('• ' + p.join(' | ')); });
+    }
+    if ((data.secondRelatives || []).length) {
+      lines.push('المقربون من الدرجة الثانية:');
+      data.secondRelatives.forEach(r => { const p = []; if (r.name) p.push(r.name); if (r.relation) p.push('صلة القرابة: ' + r.relation); if (r.work) p.push('العمل: ' + r.work); lines.push('• ' + p.join(' | ')); });
     }
     if ((data.acquaintances || []).length) {
       lines.push('المعارف:');
@@ -538,4 +544,4 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
   });
-                                    }
+}

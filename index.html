@@ -7,7 +7,7 @@
   <title>PersonalFilesManager</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/main.css?v=4">
 </head>
 <body>
   <div class="lock-screen" id="lockScreen">
@@ -15,14 +15,19 @@
       <div class="lock-icon">🔐</div>
       <h2 id="lockTitle">PersonalFilesManager</h2>
       <p id="lockSubtitle">أدخل كلمة المرور للدخول</p>
+
       <div id="lockSetupFields" style="display:none;">
         <input type="password" id="newPassword" class="form-control lock-input" placeholder="كلمة المرور الجديدة">
         <input type="password" id="confirmPassword" class="form-control lock-input" placeholder="تأكيد كلمة المرور">
       </div>
+
       <input type="password" id="loginPassword" class="form-control lock-input" placeholder="كلمة المرور">
+      <input type="text" id="recoveryKeyInput" class="form-control lock-input" placeholder="مفتاح الاسترداد" style="display:none;">
+
       <div class="lock-error" id="lockError"></div>
       <button class="btn btn-primary btn-block" id="btnUnlock">فتح التطبيق</button>
-      <button class="btn btn-outline btn-block" id="btnResetLock" style="margin-top:8px;display:none;">نسيت كلمة المرور / إعادة تعيين</button>
+      <button class="btn btn-outline btn-block" id="btnUseRecovery" style="margin-top:8px;display:none;">🔑 استخدام مفتاح الاسترداد</button>
+      <button class="btn btn-outline btn-block" id="btnResetLock" style="margin-top:8px;display:none;">🗑️ نسيت كلمة المرور / مسح كل البيانات</button>
     </div>
   </div>
 
@@ -89,9 +94,9 @@
 
   <div id="printArea" class="print-area"></div>
 
-  <script src="js/schemas.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/ui1.js"></script>
-  <script src="js/ui2.js"></script>
+  <script src="js/schemas.js?v=4"></script>
+  <script src="js/storage.js?v=4"></script>
+  <script src="js/ui1.js?v=4"></script>
+  <script src="js/ui2.js?v=4"></script>
 </body>
 </html>

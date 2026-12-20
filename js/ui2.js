@@ -1,4 +1,4 @@
-// ⚠️ ضع هنا السطر الأول من ملفك كما هو (مثال: const UI = { )
+Object.assign(App, {
   renderFormWithData(data, id) {
     const schema = SCHEMAS[this.currentSection];
     this.currentEditingId = id;
@@ -252,8 +252,8 @@
     push('الاسم الكامل', data.fullName);
     bullets('الكنى', data.nicknames);
     push('الأصل القبلي', data.tribalOrigin);
-    push('التوجيه الحزبي السابق', data.previousPartyOrientation);
-    push('التوجيه الحزبي الحالي', data.currentPartyOrientation);
+    push('التوجه الحزبي السابق', data.previousPartyOrientation);
+    push('التوجه الحزبي الحالي', data.currentPartyOrientation);
     push('تاريخ الميلاد', data.birthDate);
     const bp = [];
     if (data.birthGovernorate) bp.push('المحافظة/المدينة: ' + data.birthGovernorate);
@@ -538,7 +538,13 @@
   }
 });
 
-document.addEventListener('DOMContentLoaded', () => App.initLock());
+function bootPFM() {
+  if (window.App && typeof App.initLock === 'function') {
+    if (!App._booted) { App._booted = true; App.initLock(); }
+  }
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootPFM);
+else bootPFM();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

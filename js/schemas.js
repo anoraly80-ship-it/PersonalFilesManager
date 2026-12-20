@@ -1,3 +1,4 @@
+// ===== بداية الملف =====
 const SCHEMAS = {
   personal: {
     id: 'personal',

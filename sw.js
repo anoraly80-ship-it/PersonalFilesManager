@@ -1,5 +1,4 @@
-// ===== بداية الملف =====
-const CACHE_NAME = 'pfm-cache-v12';
+const CACHE_NAME = 'pfm-cache-v14';
 const ASSETS = [
   './',
   './index.html',

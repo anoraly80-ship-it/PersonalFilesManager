@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pfm-cache-v15';
+const CACHE_NAME = 'pfm-cache-v21';
 const ASSETS = [
   './',
   './index.html',

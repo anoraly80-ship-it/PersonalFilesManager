@@ -7,7 +7,8 @@ const ASSETS = [
   './js/schemas.js',
   './js/storage.js',
   './js/ui1.js',
-  './js/ui2.js'
+  './js/ui2.js',
+  './js/patch.js'
 ];
 
 self.addEventListener('install', (e) => {

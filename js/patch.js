@@ -337,3 +337,271 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureUI);
   else ensureUI();
 })();
+(function(){
+  function ensureCache() {
+    if (!Storage._cache) Storage._cache = {};
+    if (!Storage._cache['__folders']) Storage._cache['__folders'] = [];
+    return Storage._cache;
+  }
+  function newId() { return 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8); }
+  function norm(s) { return String(s == null ? '' : s).trim(); }
+
+  App.getFolders = function() {
+    if (!Storage._loaded) return [];
+    const cache = ensureCache();
+    if (!this._foldersMigrated) {
+      this._foldersMigrated = true;
+      try {
+        const old = JSON.parse(localStorage.getItem('pfm_folders_v1') || '[]');
+        if (Array.isArray(old) && old.length) {
+          const meta = cache['__folders'];
+          const existing = {};
+          meta.forEach(r => { const n = r && r.data && r.data.name; if (n) existing[norm(n)] = true; });
+          let changed = false;
+          old.forEach(name => {
+            const n = norm(name);
+            if (n && !existing[n]) {
+              meta.push({ id: newId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: { name: n } });
+              existing[n] = true;
+              changed = true;
+            }
+          });
+          localStorage.removeItem('pfm_folders_v1');
+          if (changed) Storage.save(cache);
+        }
+      } catch (e) { try { localStorage.removeItem('pfm_folders_v1'); } catch (e2) {} }
+    }
+    const set = {};
+    (cache['__folders'] || []).forEach(r => { const n = r && r.data && r.data.name; if (n) set[norm(n)] = true; });
+    Object.keys(cache).forEach(sec => {
+      if (sec === '__folders') return;
+      (cache[sec] || []).forEach(r => {
+        const n = r && r.data && r.data.folder;
+        if (n) set[norm(n)] = true;
+      });
+    });
+    return Object.keys(set).sort();
+  };
+
+  App.createFolder = function(name) {
+    name = norm(name);
+    if (!name) return '';
+    const cache = ensureCache();
+    const folders = this.getFolders();
+    if (folders.indexOf(name) === -1) {
+      cache['__folders'].push({ id: newId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: { name: name } });
+      Storage.save(cache);
+    }
+    return name;
+  };
+
+  App.countFolderRecords = function(name) {
+    name = norm(name);
+    if (!name) return 0;
+    const cache = ensureCache();
+    let n = 0;
+    Object.keys(cache).forEach(sec => {
+      if (sec === '__folders') return;
+      (cache[sec] || []).forEach(r => { if (r && r.data && norm(r.data.folder) === name) n++; });
+    });
+    return n;
+  };
+
+  App.deleteFolder = function(name) {
+    name = norm(name);
+    if (!name) return;
+    const cache = ensureCache();
+    const count = this.countFolderRecords(name);
+    let deleteRecords = false;
+    if (count > 0) {
+      deleteRecords = confirm('المجلد "' + name + '" يحتوي على ' + count + ' سجل.\nاضغط "موافق" لحذف السجلات التي بداخله أيضاً، أو "إلغاء" لنقلها إلى "بدون مجلد".');
+    } else {
+      if (!confirm('حذف المجلد "' + name + '"؟')) return;
+    }
+    cache['__folders'] = (cache['__folders'] || []).filter(r => !(r && r.data && norm(r.data.name) === name));
+    Object.keys(cache).forEach(sec => {
+      if (sec === '__folders') return;
+      const list = cache[sec] || [];
+      if (deleteRecords) {
+        cache[sec] = list.filter(r => !(r && r.data && norm(r.data.folder) === name));
+      } else {
+        list.forEach(r => { if (r && r.data && norm(r.data.folder) === name) { r.data.folder = ''; r.updatedAt = new Date().toISOString(); } });
+      }
+    });
+    if (norm(this.currentFolder) === name) this.currentFolder = '';
+    Storage.save(cache);
+    this.renderFolderManager();
+    this.renderSection();
+  };
+
+  App.copyFolder = function(name) {
+    name = norm(name);
+    if (!name) return;
+    const newNameRaw = prompt('اسم المجلد الجديد:', name + ' - نسخة');
+    if (newNameRaw === null) return;
+    const newName = norm(newNameRaw);
+    if (!newName) { alert('أدخل اسماً'); return; }
+    if (this.getFolders().indexOf(newName) !== -1) { alert('يوجد مجلد بهذا الاسم بالفعل'); return; }
+    const cache = ensureCache();
+    cache['__folders'].push({ id: newId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: { name: newName } });
+    let copied = 0;
+    Object.keys(cache).forEach(sec => {
+      if (sec === '__folders') return;
+      const list = cache[sec] || [];
+      const add = [];
+      list.forEach(r => {
+        if (r && r.data && norm(r.data.folder) === name) {
+          const data = JSON.parse(JSON.stringify(r.data || {}));
+          data.folder = newName;
+          add.push({ id: newId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: data });
+          copied++;
+        }
+      });
+      if (add.length) cache[sec] = list.concat(add);
+    });
+    Storage.save(cache);
+    this.renderFolderManager();
+    this.renderSection();
+    alert('✅ تم نسخ المجلد (' + copied + ' سجل)');
+  };
+
+  App.exportFolder = async function(name) {
+    name = norm(name);
+    if (!name) return;
+    const cache = ensureCache();
+    const payload = { app: 'PersonalFilesManager', type: 'folder', version: '4.2', folder: name, exportedAt: new Date().toISOString(), sections: {} };
+    let total = 0;
+    Object.keys(cache).forEach(sec => {
+      if (sec === '__folders') return;
+      const recs = (cache[sec] || []).filter(r => r && r.data && norm(r.data.folder) === name);
+      if (recs.length) {
+        payload.sections[sec] = recs.map(r => ({ id: r.id, createdAt: r.createdAt, updatedAt: r.updatedAt, data: r.data }));
+        total += recs.length;
+      }
+    });
+    if (total === 0) { if (!confirm('المجلد فارغ. هل تريد تصدير ملف فارغ؟')) return; }
+    const pwdRaw = prompt('كلمة مرور لتشفير ملف المجلد (اتركها فارغة لحفظه كملف JSON غير مشفر):');
+    if (pwdRaw === null) return;
+    const pwd = norm(pwdRaw);
+    let outText;
+    try {
+      if (pwd.length >= 4) {
+        if (!CryptoAuth.isSupported()) throw new Error('التشفير غير مدعوم');
+        const saltB64 = CryptoAuth.bufToB64(CryptoAuth.randBytes(16));
+        const key = await CryptoAuth.deriveWrapKey(pwd, saltB64);
+        const iv = CryptoAuth.randBytes(12);
+        const ctBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(payload)));
+        outText = JSON.stringify({ app: 'PersonalFilesManager', type: 'folder', version: '4.2', encrypted: true, kdf: 'PBKDF2-SHA256-100000', salt: saltB64, iv: CryptoAuth.bufToB64(iv), ciphertext: CryptoAuth.bufToB64(ctBuf) }, null, 2);
+      } else {
+        outText = JSON.stringify(payload, null, 2);
+      }
+    } catch (e) { alert('خطأ أثناء التصدير: ' + (e.message || e)); return; }
+    const safe = name.replace(/[^a-zA-Z0-9\u0600-\u06FF_-]+/g, '_');
+    const date = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([outText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'folder_' + safe + '_' + date + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    alert('✅ تم تصدير المجلد إلى ملف (' + total + ' سجل)');
+  };
+
+  App.openFolderManager = function() {
+    const m = document.getElementById('folderManagerModal');
+    if (!m) return;
+    this.renderFolderManager();
+    m.classList.add('open');
+  };
+  App.closeFolderManager = function() {
+    const m = document.getElementById('folderManagerModal');
+    if (m) m.classList.remove('open');
+  };
+  App.renderFolderManager = function() {
+    const box = document.getElementById('folderManagerList');
+    if (!box) return;
+    const folders = this.getFolders();
+    if (!folders.length) {
+      box.innerHTML = '<p style="color:#7f8c8d">لا توجد مجلدات بعد. اضغط «📁 إنشاء مجلد» في القائمة الجانبية.</p>';
+      return;
+    }
+    box.innerHTML = folders.map(name => {
+      const count = this.countFolderRecords(name);
+      const esc = this.esc(name);
+      return '<div class="group-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">' +
+        '<div style="flex:1"><strong>📁 ' + esc + '</strong><div style="font-size:12px;color:#7f8c8d">' + count + ' سجل</div></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-outline btn-sm" data-folder-action="copy" data-folder="' + esc + '">📋 نسخ</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" data-folder-action="export" data-folder="' + esc + '">⬇️ تصدير</button>' +
+        '<button type="button" class="btn btn-outline btn-sm" data-folder-action="delete" data-folder="' + esc + '">🗑️ حذف</button>' +
+        '</div></div>';
+    }).join('');
+    box.querySelectorAll('[data-folder-action]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-folder-action');
+        const name = btn.getAttribute('data-folder');
+        if (action === 'copy') this.copyFolder(name);
+        else if (action === 'export') this.exportFolder(name);
+        else if (action === 'delete') this.deleteFolder(name);
+      });
+    });
+  };
+
+  App.renderFolderBar = function() {
+    let bar = document.getElementById('folderBar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'folderBar';
+      bar.className = 'folder-bar';
+      const stats = document.getElementById('statsBar');
+      if (stats && stats.parentNode) stats.parentNode.insertBefore(bar, stats); else return;
+    }
+    const folders = this.getFolders();
+    const cur = this.currentFolder || '';
+    let html = '<label class="form-label" style="margin:0">المجلد:</label><select id="folderFilter" class="form-control" style="max-width:260px">';
+    html += '<option value="">📁 كل المجلدات</option>';
+    folders.forEach(f => { html += '<option value="' + this.esc(f) + '" ' + (f === cur ? 'selected' : '') + '>📁 ' + this.esc(f) + '</option>'; });
+    html += '</select><button type="button" class="btn btn-outline btn-sm" id="btnManageFoldersBar">🗂️ إدارة المجلدات</button>';
+    bar.innerHTML = html;
+    const sel = document.getElementById('folderFilter');
+    if (sel) sel.onchange = () => { this.currentFolder = sel.value; this.renderSection(); };
+    const btn = document.getElementById('btnManageFoldersBar');
+    if (btn) btn.onclick = () => this.openFolderManager();
+  };
+
+  function ensureUI2() {
+    const footer = document.querySelector('.sidebar-footer');
+    if (footer && !document.getElementById('btnManageFolders')) {
+      const b = document.createElement('button');
+      b.className = 'btn btn-outline btn-block';
+      b.id = 'btnManageFolders';
+      b.textContent = '🗂️ إدارة المجلدات';
+      footer.appendChild(b);
+      b.addEventListener('click', () => App.openFolderManager());
+    }
+    if (!document.getElementById('folderManagerModal')) {
+      const div = document.createElement('div');
+      div.className = 'modal';
+      div.id = 'folderManagerModal';
+      div.innerHTML = '<div class="modal-content">' +
+        '<div class="modal-header"><div><h3>إدارة المجلدات</h3><p class="modal-section">يمكنك نسخ المجلد أو حذفه أو تصديره إلى ملف على الجهاز</p></div><button class="modal-close" id="btnCloseFolderManager">✕</button></div>' +
+        '<div class="modal-body"><div id="folderManagerList"></div></div>' +
+        '<div class="modal-footer"><button class="btn btn-outline" id="btnCreateFolderFromManager">📁 إنشاء مجلد جديد</button><button class="btn btn-primary" id="btnCloseFolderManager2">إغلاق</button></div>' +
+        '</div>';
+      document.body.appendChild(div);
+      document.getElementById('btnCloseFolderManager').addEventListener('click', () => App.closeFolderManager());
+      document.getElementById('btnCloseFolderManager2').addEventListener('click', () => App.closeFolderManager());
+      document.getElementById('btnCreateFolderFromManager').addEventListener('click', () => {
+        const n = prompt('اسم المجلد الجديد:');
+        if (n && n.trim()) { App.createFolder(n); App.renderFolderManager(); App.renderSection(); }
+      });
+      div.addEventListener('click', (e) => { if (e.target.id === 'folderManagerModal') App.closeFolderManager(); });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureUI2);
+  else ensureUI2();
+})();

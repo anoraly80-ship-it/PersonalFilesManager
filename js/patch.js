@@ -605,3 +605,392 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureUI2);
   else ensureUI2();
 })();
+(function(){
+  function norm(s){ return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+  function listToStr(arr){ return Array.isArray(arr) ? arr.filter(function(x){ return String(x||'').trim() !== ''; }).join('، ') : ''; }
+
+  var st = document.createElement('style');
+  st.textContent = '.rec-number{background:#162d47;color:#fff;font-weight:700;padding:1px 8px;border-radius:8px;font-size:12px;margin-inline-end:6px;display:inline-block}' +
+    '.dup-item{background:rgba(255,255,255,0.78);border:1.5px solid #9cc0e6;border-radius:10px;padding:10px;margin-bottom:8px;cursor:pointer}' +
+    '.dup-item:hover{background:#eef6ff}' +
+    '.dup-badge{background:#f39c12;color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:8px;margin-inline-start:6px}' +
+    '.dup-occ{border:1px solid #cbdbe9;border-radius:8px;padding:8px;margin-bottom:8px;background:#f9fbfd}' +
+    '.info-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #cbdbe9}' +
+    '.info-row:last-child{border-bottom:none}';
+  document.head.appendChild(st);
+
+  function getRawList(sec){
+    return (Storage._cache && Storage._cache[sec]) ? Storage._cache[sec] : [];
+  }
+  function numberMapFor(sec){
+    var list = getRawList(sec);
+    var map = {};
+    for (var i = 0; i < list.length; i++) map[list[i].id] = i + 1;
+    return map;
+  }
+  function fmtDateTime(iso){
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    try {
+      var datePart = d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+      var timePart = d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit', hour12: true });
+      return datePart + ' — ' + timePart;
+    } catch(e) {
+      return d.toLocaleString();
+    }
+  }
+
+  function applyNumbers(){
+    var input = document.getElementById('searchInput');
+    var query = input ? input.value.trim() : '';
+    if (query) return;
+    var cards = document.querySelectorAll('#recordsList .record-card');
+    if (!cards.length) return;
+    var sec = App.currentSection;
+    var map = numberMapFor(sec);
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      var id = card.getAttribute('data-id');
+      if (!id) continue;
+      var num = map[id];
+      if (num) {
+        var title = card.querySelector('.card-title');
+        if (title && !title.querySelector('.rec-number')) {
+          title.innerHTML = '<span class="rec-number">#' + num + '</span>' + title.innerHTML;
+        }
+      }
+      var actions = card.querySelector('.card-actions');
+      if (actions && !actions.querySelector('.btn-info')) {
+        var b = document.createElement('button');
+        b.className = 'card-action btn-info';
+        b.setAttribute('data-id', id);
+        b.title = 'بيانات السجل ووقت الإنشاء';
+        b.textContent = 'ℹ️';
+        actions.appendChild(b);
+      }
+    }
+  }
+
+  var origRenderSection = App.renderSection;
+  App.renderSection = function(){
+    origRenderSection.call(this);
+    try { applyNumbers(); } catch(e) { console.warn(e); }
+  };
+
+  App.ensureInfoModal = function(){
+    if (document.getElementById('recInfoModal')) return;
+    var div = document.createElement('div');
+    div.className = 'modal';
+    div.id = 'recInfoModal';
+    div.innerHTML = '<div class="modal-content">' +
+      '<div class="modal-header"><div><h3>بيانات السجل</h3><p class="modal-section" id="recInfoSub"></p></div><button class="modal-close" id="btnCloseInfo">✕</button></div>' +
+      '<div class="modal-body" id="recInfoBody"></div>' +
+      '<div class="modal-footer"><button class="btn btn-primary" id="btnCloseInfo2">إغلاق</button></div>' +
+      '</div>';
+    document.body.appendChild(div);
+    document.getElementById('btnCloseInfo').addEventListener('click', function(){ document.getElementById('recInfoModal').classList.remove('open'); });
+    document.getElementById('btnCloseInfo2').addEventListener('click', function(){ document.getElementById('recInfoModal').classList.remove('open'); });
+    div.addEventListener('click', function(e){ if (e.target.id === 'recInfoModal') div.classList.remove('open'); });
+  };
+
+  App.showRecordInfo = function(id){
+    this.ensureInfoModal();
+    var sec = this.currentSection;
+    var list = getRawList(sec);
+    var rec = list.find(function(r){ return r.id === id; });
+    if (!rec) {
+      var secs = Object.keys(Storage._cache || {});
+      for (var i = 0; i < secs.length; i++) {
+        if (secs[i] === '__folders') continue;
+        var l = getRawList(secs[i]);
+        var found = l.find(function(r){ return r.id === id; });
+        if (found) { rec = found; sec = secs[i]; break; }
+      }
+    }
+    if (!rec) { alert('لم يتم العثور على السجل'); return; }
+    var num = 0;
+    var arr = getRawList(sec);
+    for (var j = 0; j < arr.length; j++) if (arr[j].id === rec.id) { num = j + 1; break; }
+    var schema = (typeof SCHEMAS !== 'undefined' && SCHEMAS[sec]) ? SCHEMAS[sec] : null;
+    var primary = schema ? (schema.fields.find(function(f){ return f.type === 'text'; }) || schema.fields[0]) : null;
+    var title = (primary && rec.data && rec.data[primary.key]) ? String(rec.data[primary.key]) : 'سجل';
+    var folder = rec.data && rec.data.folder ? rec.data.folder : 'بدون مجلد';
+    var rows = [
+      ['رقم السجل', '#' + num],
+      ['العنوان', title],
+      ['القسم', schema ? schema.title : sec],
+      ['المجلد', folder],
+      ['تاريخ الإنشاء', fmtDateTime(rec.createdAt)],
+      ['آخر تعديل', fmtDateTime(rec.updatedAt)]
+    ];
+    var html = rows.map(function(r){
+      return '<div class="info-row"><strong>' + App.esc(r[0]) + '</strong><span>' + App.esc(r[1]) + '</span></div>';
+    }).join('');
+    document.getElementById('recInfoSub').textContent = title;
+    document.getElementById('recInfoBody').innerHTML = html;
+    document.getElementById('recInfoModal').classList.add('open');
+  };
+
+  var lpTimer = null, lpFired = false, lpStartX = 0, lpStartY = 0;
+  function initListEvents(){
+    var list = document.getElementById('recordsList');
+    if (!list || list._pfmInfoBound) return;
+    list._pfmInfoBound = true;
+    list.addEventListener('pointerdown', function(e){
+      if (e.target.closest('.card-action')) return;
+      var card = e.target.closest('.record-card');
+      if (!card || !card.getAttribute('data-id')) return;
+      lpFired = false;
+      lpStartX = e.clientX; lpStartY = e.clientY;
+      clearTimeout(lpTimer);
+      lpTimer = setTimeout(function(){
+        lpFired = true;
+        App.showRecordInfo(card.getAttribute('data-id'));
+      }, 650);
+    }, true);
+    function cancel(){ clearTimeout(lpTimer); lpTimer = null; }
+    list.addEventListener('pointerup', cancel, true);
+    list.addEventListener('pointercancel', cancel, true);
+    list.addEventListener('pointerleave', cancel, true);
+    list.addEventListener('pointermove', function(e){
+      if (lpTimer && (Math.abs(e.clientX - lpStartX) > 12 || Math.abs(e.clientY - lpStartY) > 12)) cancel();
+    }, true);
+    list.addEventListener('click', function(e){
+      if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); return; }
+      var infoBtn = e.target.closest('.btn-info');
+      if (infoBtn) {
+        e.stopPropagation(); e.preventDefault();
+        App.showRecordInfo(infoBtn.getAttribute('data-id'));
+      }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initListEvents);
+  else initListEvents();
+
+  function collectOccurrences(){
+    var res = {};
+    var cache = Storage._cache || {};
+    var secIds = Object.keys(cache).filter(function(k){ return k !== '__folders'; });
+    secIds.forEach(function(sec){
+      var list = cache[sec] || [];
+      var map = numberMapFor(sec);
+      list.forEach(function(rec){
+        var d = rec.data || {};
+        var add = function(name, role, extra){
+          var n = norm(name);
+          if (!n) return;
+          if (!res[n]) res[n] = [];
+          res[n].push({
+            section: sec,
+            recordId: rec.id,
+            recNum: map[rec.id] || 0,
+            role: role,
+            extra: extra || {},
+            title: d.fullName || ''
+          });
+        };
+        if (d.fullName) {
+          add(d.fullName, 'صاحب السجل', {
+            'الاسم الكامل': d.fullName,
+            'تاريخ الميلاد': d.birthDate,
+            'رقم الهاتف': listToStr(d.phones),
+            'الرقم الوطني': (Array.isArray(d.nationalIds) && d.nationalIds.length) ? '(مشفر)' : '',
+            'الرقم التعريفي': d.identificationNumber,
+            'الرقم العسكري': d.militaryNumber,
+            'الرتبة العسكرية': d.militaryRank,
+            'العمل العسكري': d.militaryWork,
+            'فصيلة الدم': d.bloodType,
+            'الحالة الصحية': d.healthStatus,
+            'الجنس': d.gender,
+            'مكان الميلاد': [d.birthGovernorate, d.birthDirectorate, d.birthSubdistrict, d.birthVillage].filter(Boolean).join(' / ')
+          });
+        }
+        (d.firstRelatives || []).forEach(function(r){
+          if (!r || !r.name) return;
+          add(r.name, 'قريب من الدرجة الأولى', { 'صلة القرابة': r.relation, 'العمل': r.work });
+        });
+        (d.secondRelatives || []).forEach(function(r){
+          if (!r || !r.name) return;
+          add(r.name, 'قريب من الدرجة الثانية', { 'صلة القرابة': r.relation, 'العمل': r.work });
+        });
+        (d.acquaintances || []).forEach(function(a){
+          if (!a || !a.name) return;
+          add(a.name, 'من المعارف', { 'العمل': a.work });
+        });
+      });
+    });
+    return res;
+  }
+
+  App.openDuplicates = function(){
+    this.ensureDupModal();
+    var occ = collectOccurrences();
+    var dupNames = Object.keys(occ).filter(function(n){ return occ[n].length >= 2; });
+    dupNames.sort(function(a,b){ return occ[b].length - occ[a].length; });
+    var body = document.getElementById('dupBody');
+    var sub = document.getElementById('dupSub');
+    sub.textContent = 'عدد الأسماء المكررة: ' + dupNames.length;
+    if (!dupNames.length) {
+      body.innerHTML = '<p style="color:#7f8c8d">لا توجد أسماء مكررة.</p>';
+    } else {
+      body.innerHTML = dupNames.map(function(n){
+        var arr = occ[n];
+        var recSet = {}; arr.forEach(function(o){ recSet[o.recordId] = true; });
+        var roles = {}; arr.forEach(function(o){ roles[o.role] = (roles[o.role] || 0) + 1; });
+        var rolesTxt = Object.keys(roles).map(function(r){ return r + ' (' + roles[r] + ')'; }).join('، ');
+        return '<div class="dup-item" data-dup-name="' + App.esc(n) + '">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">' +
+          '<strong>' + App.esc(n) + '</strong>' +
+          '<span class="dup-badge">' + arr.length + ' تكرار</span>' +
+          '</div>' +
+          '<div style="font-size:12px;color:#7f8c8d;margin-top:4px">السجلات: ' + Object.keys(recSet).length + ' | ' + App.esc(rolesTxt) + '</div>' +
+          '</div>';
+      }).join('');
+      body.querySelectorAll('.dup-item').forEach(function(el){
+        el.addEventListener('click', function(){
+          App.showDuplicateDetail(el.getAttribute('data-dup-name'), occ);
+        });
+      });
+    }
+    document.getElementById('dupModal').classList.add('open');
+  };
+
+  App.ensureDupModal = function(){
+    if (document.getElementById('dupModal')) return;
+    var div = document.createElement('div');
+    div.className = 'modal';
+    div.id = 'dupModal';
+    div.innerHTML = '<div class="modal-content">' +
+      '<div class="modal-header"><div><h3>كشف الأسماء المكررة</h3><p class="modal-section" id="dupSub"></p></div><button class="modal-close" id="btnCloseDup">✕</button></div>' +
+      '<div class="modal-body" id="dupBody"></div>' +
+      '<div class="modal-footer"><button class="btn btn-outline" id="btnDupBack" style="display:none">↩️ رجوع</button><button class="btn btn-primary" id="btnCloseDup2">إغلاق</button></div>' +
+      '</div>';
+    document.body.appendChild(div);
+    document.getElementById('btnCloseDup').addEventListener('click', function(){ document.getElementById('dupModal').classList.remove('open'); });
+    document.getElementById('btnCloseDup2').addEventListener('click', function(){ document.getElementById('dupModal').classList.remove('open'); });
+    document.getElementById('btnDupBack').addEventListener('click', function(){ App.openDuplicates(); });
+    div.addEventListener('click', function(e){ if (e.target.id === 'dupModal') div.classList.remove('open'); });
+  };
+
+  App.buildDuplicateReport = function(name, arr){
+    var lines = [];
+    lines.push('تقرير تكرار الاسم: ' + name);
+    lines.push('══════════════════════');
+    lines.push('عدد مرات الظهور: ' + arr.length);
+    var recSet = {}; arr.forEach(function(o){ recSet[o.recordId] = true; });
+    lines.push('عدد السجلات: ' + Object.keys(recSet).length);
+    lines.push('');
+    arr.forEach(function(o, i){
+      lines.push((i + 1) + ') السجل #' + o.recNum + ' — ' + o.role + (o.title && o.role !== 'صاحب السجل' ? ' (صاحب السجل: ' + o.title + ')' : ''));
+      Object.keys(o.extra).forEach(function(k){
+        var v = o.extra[k];
+        if (v !== undefined && v !== null && String(v).trim() !== '') lines.push('   • ' + k + ': ' + String(v).trim());
+      });
+      lines.push('');
+    });
+    var keys = {};
+    arr.forEach(function(o){ Object.keys(o.extra).forEach(function(k){ keys[k] = true; }); });
+    var contradictions = [];
+    Object.keys(keys).forEach(function(k){
+      var groups = {};
+      arr.forEach(function(o){
+        var v = o.extra[k];
+        var s = (v === undefined || v === null) ? '' : String(v).trim();
+        if (!s) return;
+        if (!groups[s]) groups[s] = [];
+        groups[s].push('#' + o.recNum + ' (' + o.role + ')');
+      });
+      var vals = Object.keys(groups);
+      if (vals.length > 1) contradictions.push({ field: k, groups: groups, vals: vals });
+    });
+    if (contradictions.length) {
+      lines.push('⚠️ التناقضات:');
+      contradictions.forEach(function(c){
+        lines.push('- ' + c.field + ':');
+        c.vals.forEach(function(v){
+          lines.push('   • ' + v + ' — في السجلات: ' + c.groups[v].join('، '));
+        });
+      });
+    } else {
+      lines.push('✅ لا توجد تناقضات في الحقول المشتركة.');
+    }
+    return lines.join('\n');
+  };
+
+  App.showDuplicateDetail = function(name, occ){
+    var arr = occ[name] || [];
+    var body = document.getElementById('dupBody');
+    var sub = document.getElementById('dupSub');
+    var backBtn = document.getElementById('btnDupBack');
+    if (backBtn) backBtn.style.display = '';
+    sub.textContent = name + ' — ' + arr.length + ' تكرار';
+    var html = '';
+    arr.forEach(function(o){
+      var rows = '';
+      Object.keys(o.extra).forEach(function(k){
+        var v = o.extra[k];
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          rows += '<div class="info-row"><strong>' + App.esc(k) + '</strong><span>' + App.esc(String(v)) + '</span></div>';
+        }
+      });
+      html += '<div class="dup-occ">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
+        '<strong>السجل #' + o.recNum + ' — ' + App.esc(o.role) + '</strong>' +
+        '<button type="button" class="btn btn-outline btn-sm" data-open-rec="' + App.esc(o.recordId) + '" data-open-sec="' + App.esc(o.section) + '">فتح السجل</button>' +
+        '</div>' + rows + '</div>';
+    });
+    html += '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button type="button" class="btn btn-primary btn-sm" id="btnGenDupReport">📄 تقرير مفصل</button>' +
+      '</div>' +
+      '<textarea id="dupReportBox" class="form-control" rows="10" readonly style="margin-top:8px;display:none"></textarea>' +
+      '<button type="button" class="btn btn-outline btn-block btn-sm" id="btnCopyDupReport" style="margin-top:6px;display:none">📋 نسخ التقرير</button>';
+    body.innerHTML = html;
+    body.querySelectorAll('[data-open-rec]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var id = btn.getAttribute('data-open-rec');
+        var sec = btn.getAttribute('data-open-sec');
+        document.getElementById('dupModal').classList.remove('open');
+        if (sec && sec !== App.currentSection) App.showSection(sec);
+        App.openForm(id);
+      });
+    });
+    var genBtn = document.getElementById('btnGenDupReport');
+    if (genBtn) genBtn.addEventListener('click', function(){
+      var box = document.getElementById('dupReportBox');
+      var copyBtn = document.getElementById('btnCopyDupReport');
+      box.value = App.buildDuplicateReport(name, arr);
+      box.style.display = '';
+      if (copyBtn) copyBtn.style.display = '';
+      try { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch(e) {}
+    });
+    var copyBtn2 = document.getElementById('btnCopyDupReport');
+    if (copyBtn2) copyBtn2.addEventListener('click', function(){
+      var box = document.getElementById('dupReportBox');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(box.value).then(function(){ alert('✅ تم نسخ التقرير'); }).catch(function(){ box.select(); document.execCommand('copy'); alert('✅ تم نسخ التقرير'); });
+      } else { box.select(); document.execCommand('copy'); alert('✅ تم نسخ التقرير'); }
+    });
+  };
+
+  function ensureUI3(){
+    var actions = document.querySelector('.header-actions');
+    if (actions && !document.getElementById('btnDuplicates')) {
+      var b = document.createElement('button');
+      b.className = 'btn btn-outline';
+      b.id = 'btnDuplicates';
+      b.textContent = '🔎 كشف التكرار';
+      actions.insertBefore(b, actions.firstChild);
+      b.addEventListener('click', function(){ App.openDuplicates(); });
+    }
+    try { applyNumbers(); } catch(e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureUI3);
+  else ensureUI3();
+
+  var origStartApp = App.startApp;
+  App.startApp = function(){
+    origStartApp.call(this);
+    try { ensureUI3(); } catch(e) {}
+  };
+})();

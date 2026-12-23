@@ -994,3 +994,244 @@
     try { ensureUI3(); } catch(e) {}
   };
 })();
+(function(){
+  function norm(s){ return String(s == null ? '' : s).trim(); }
+  function cleanCell(s){ return String(s == null ? '' : s).replace(/^"+|"+$/g, '').trim(); }
+  function newId(){ return 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8); }
+  function splitLine(line){
+    if (line.indexOf('\t') >= 0) return line.split('\t');
+    if (line.indexOf(';') >= 0) return line.split(';');
+    if (line.indexOf('|') >= 0) return line.split('|');
+    if (line.indexOf('،') >= 0) return line.split('،');
+    if (line.indexOf(',') >= 0) return line.split(',');
+    return [line];
+  }
+  function cellsOf(line){ return splitLine(line).map(cleanCell); }
+
+  var ALIASES = {
+    'الاسم': 'fullName', 'الاسم الرباعي': 'fullName', 'الاسم الكامل': 'fullName',
+    'الهاتف': 'phones', 'الجوال': 'phones', 'رقم الجوال': 'phones', 'رقم الهاتف': 'phones',
+    'الرقم الوطني': 'nationalIds', 'الرقم التعريفي': 'identificationNumber',
+    'الرقم العسكري': 'militaryNumber', 'الرتبة': 'militaryRank', 'الرتبة العسكرية': 'militaryRank',
+    'العمل العسكري': 'militaryWork', 'الحالة الصحية': 'healthStatus', 'فصيلة الدم': 'bloodType',
+    'المجلد': 'folder', 'تاريخ الميلاد': 'birthDate', 'المحافظة': 'birthGovernorate',
+    'المديرية': 'birthDirectorate', 'العزلة': 'birthSubdistrict', 'القرية': 'birthVillage',
+    'الجنس': 'gender', 'الحالة الاجتماعية': 'maritalStatus'
+  };
+
+  App.ensureBulkModal2 = function(){
+    if (document.getElementById('bulkModal2')) return;
+    var div = document.createElement('div');
+    div.className = 'modal';
+    div.id = 'bulkModal2';
+    div.innerHTML =
+      '<div class="modal-content">' +
+        '<div class="modal-header">' +
+          '<div>' +
+            '<h3>استيراد جماعي</h3>' +
+            '<p class="modal-section">الصق جدول Excel/Word/نص. كل سطر = شخص. إن كان أول سطر عناوين الحقول (مثل: الاسم الكامل، رقم الهاتف، الرقم التعريفي...) يُوزّع تلقائياً؛ وإلا يُتبع الترتيب الافتراضي.</p>' +
+          '</div>' +
+          '<button class="modal-close" id="btnCloseBulk2">✕</button>' +
+        '</div>' +
+        '<div class="modal-body">' +
+          '<div class="form-group">' +
+            '<label class="form-label">المجلد الذي ستستورد البيانات بداخله:</label>' +
+            '<select id="bulkFolderSelect" class="form-control"></select>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label style="display:flex;align-items:center;gap:8px;font-weight:600"><input type="checkbox" id="bulkUpdateExisting"> تحديث السجل الموجود بدلاً من التكرار عند تطابق الاسم الكامل</label>' +
+          '</div>' +
+          '<textarea id="bulkText2" class="form-control" rows="10" placeholder="مثال (مفصول بـ Tab أو ; أو ,):&#10;الاسم الكامل; رقم الهاتف; الرقم التعريفي; الرقم العسكري; المجلد&#10;أحمد علي; 777123456; 12345; 98765; مجلد القادة"></textarea>' +
+          '<div id="bulkResult2" style="margin-top:8px;font-weight:700"></div>' +
+        '</div>' +
+        '<div class="modal-footer">' +
+          '<button class="btn btn-outline" id="btnCancelBulk2">إلغاء</button>' +
+          '<button class="btn btn-primary" id="btnDoBulkImport2">استيراد</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(div);
+    document.getElementById('btnCloseBulk2').addEventListener('click', function(){ App.closeBulkImport(); });
+    document.getElementById('btnCancelBulk2').addEventListener('click', function(){ App.closeBulkImport(); });
+    document.getElementById('btnDoBulkImport2').addEventListener('click', function(){ App.doBulkImport(); });
+    var sel = document.getElementById('bulkFolderSelect');
+    sel.addEventListener('change', function(){
+      if (sel.value === '__new__') {
+        var name = prompt('اسم المجلد الجديد الذي ستستورد البيانات بداخله:');
+        if (name && name.trim()) {
+          var f = App.createFolder(name);
+          App.refreshBulkFolderSelect();
+          var s2 = document.getElementById('bulkFolderSelect');
+          if (s2) s2.value = f;
+        } else { sel.value = '__column__'; }
+      }
+    });
+    div.addEventListener('click', function(e){ if (e.target.id === 'bulkModal2') App.closeBulkImport(); });
+  };
+
+  App.refreshBulkFolderSelect = function(){
+    var sel = document.getElementById('bulkFolderSelect');
+    if (!sel) return;
+    var folders = this.getFolders();
+    var cur = sel.value;
+    var html = '<option value="__column__">📄 حسب عمود «المجلد» في الجدول (إن وجد)</option>';
+    html += '<option value="">📁 بدون مجلد</option>';
+    folders.forEach(function(f){
+      html += '<option value="' + App.esc(f) + '">📁 ' + App.esc(f) + '</option>';
+    });
+    html += '<option value="__new__">➕ إنشاء مجلد جديد واستيراد البيانات بداخله...</option>';
+    sel.innerHTML = html;
+    if (cur && (cur === '__column__' || cur === '' || folders.indexOf(cur) !== -1)) sel.value = cur;
+    else if (this.currentFolder && folders.indexOf(this.currentFolder) !== -1) sel.value = this.currentFolder;
+    else sel.value = '__column__';
+  };
+
+  App.openBulkImport = function(){
+    this.ensureBulkModal2();
+    var m = document.getElementById('bulkModal2');
+    var txt = document.getElementById('bulkText2'); if (txt) txt.value = '';
+    var res = document.getElementById('bulkResult2'); if (res) res.textContent = '';
+    var cb = document.getElementById('bulkUpdateExisting'); if (cb) cb.checked = false;
+    this.refreshBulkFolderSelect();
+    if (m) m.classList.add('open');
+  };
+
+  App.closeBulkImport = function(){
+    var m = document.getElementById('bulkModal2'); if (m) m.classList.remove('open');
+    var old = document.getElementById('bulkModal'); if (old) old.classList.remove('open');
+  };
+
+  App.doBulkImport = async function(){
+    var textEl = document.getElementById('bulkText2');
+    var raw = textEl ? textEl.value.trim() : '';
+    if (!raw) { alert('الصق بيانات أولاً'); return; }
+    var schema = SCHEMAS[this.currentSection];
+    var lines = raw.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+    if (!lines.length) { alert('لا توجد أسطر'); return; }
+
+    var allFields = schema.fields.filter(function(f){ return f.type !== 'report'; });
+    var map = {};
+    allFields.forEach(function(f){
+      map[f.key.toLowerCase()] = f;
+      if (f.label) map[f.label.trim().toLowerCase()] = f;
+    });
+    Object.keys(ALIASES).forEach(function(k){
+      var fk = ALIASES[k];
+      var f = allFields.find(function(x){ return x.key === fk; });
+      if (f) map[k.trim().toLowerCase()] = f;
+    });
+    function findField(txt){
+      var c = String(txt || '').trim().toLowerCase();
+      if (!c) return null;
+      if (map[c]) return map[c];
+      for (var i = 0; i < allFields.length; i++) {
+        if ((allFields[i].label || '').trim().toLowerCase() === c) return allFields[i];
+      }
+      return null;
+    }
+
+    var firstCells = cellsOf(lines[0]);
+    var colFields = firstCells.map(findField);
+    var dataLines;
+    if (colFields.some(Boolean)) {
+      dataLines = lines.slice(1);
+    } else {
+      var defaultKeys = ['fullName','phones','nationalIds','identificationNumber','militaryNumber','militaryRank','militaryWork','healthStatus','bloodType','birthDate','birthGovernorate','birthDirectorate','birthSubdistrict','birthVillage','gender','maritalStatus','folder'];
+      colFields = defaultKeys.map(function(k){ return allFields.find(function(f){ return f.key === k; }); }).filter(Boolean);
+      var firstCols = firstCells.length;
+      if (firstCols > colFields.length) {
+        var used = {}; colFields.forEach(function(f){ used[f.key] = true; });
+        var extra = allFields.filter(function(f){ return !used[f.key] && f.type !== 'group' && f.type !== 'list'; });
+        for (var i = colFields.length; i < firstCols; i++) colFields.push(extra[i - colFields.length] || null);
+      }
+      dataLines = lines;
+    }
+
+    var sel = document.getElementById('bulkFolderSelect');
+    var mode = sel ? sel.value : '__column__';
+    if (mode === '__new__') {
+      var nm = prompt('اسم المجلد الجديد الذي ستستورد البيانات بداخله:');
+      if (nm && nm.trim()) { mode = this.createFolder(nm); this.refreshBulkFolderSelect(); if (sel) sel.value = mode; }
+      else mode = '__column__';
+    }
+    var updateExisting = !!(document.getElementById('bulkUpdateExisting') && document.getElementById('bulkUpdateExisting').checked);
+    var btn = document.getElementById('btnDoBulkImport2');
+    if (btn) { btn.disabled = true; btn.textContent = 'جاري الاستيراد...'; }
+    var resultEl = document.getElementById('bulkResult2');
+    if (resultEl) resultEl.textContent = 'جاري التحضير...';
+
+    try {
+      var cache = Storage._cache || (Storage._cache = {});
+      if (!cache[this.currentSection]) cache[this.currentSection] = [];
+      var existingByName = {};
+      if (updateExisting) {
+        (cache[this.currentSection] || []).forEach(function(r){
+          if (r && r.data) { var n = norm(r.data.fullName).toLowerCase(); if (n) existingByName[n] = r; }
+        });
+      }
+      var added = 0, updated = 0, skipped = 0;
+      var total = dataLines.length;
+      for (var idx = 0; idx < total; idx++) {
+        var cells = cellsOf(dataLines[idx]);
+        if (!cells.some(Boolean)) { skipped++; continue; }
+        var data = {};
+        for (var ci = 0; ci < cells.length; ci++) {
+          var f = colFields[ci];
+          var cell = cells[ci];
+          if (!f || !cell) continue;
+          if (f.type === 'list') data[f.key] = cell.split(/[،,;|]/).map(function(x){ return x.trim(); }).filter(Boolean);
+          else if (f.type !== 'group') data[f.key] = cell;
+        }
+        if (!Object.keys(data).length) { skipped++; continue; }
+        if (mode === '__column__') { data.folder = norm(data.folder); }
+        else if (mode === '') { data.folder = ''; }
+        else { data.folder = mode; }
+        for (var fi = 0; fi < schema.fields.length; fi++) {
+          var sf = schema.fields[fi];
+          if (!sf.sensitive) continue;
+          if (sf.type === 'list' && Array.isArray(data[sf.key])) {
+            var arr = data[sf.key]; var out = [];
+            for (var ai = 0; ai < arr.length; ai++) { out.push(arr[ai] ? await CryptoAuth.encryptText(arr[ai]) : arr[ai]); }
+            data[sf.key] = out;
+          } else if (typeof data[sf.key] === 'string' && data[sf.key] !== '') {
+            data[sf.key] = await CryptoAuth.encryptText(data[sf.key]);
+          }
+        }
+        data.autoReport = this.buildReport(data);
+        var existing = null;
+        if (updateExisting) {
+          var key = norm(data.fullName).toLowerCase();
+          if (key) existing = existingByName[key] || null;
+        }
+        if (existing) {
+          existing.data = data;
+          existing.updatedAt = new Date().toISOString();
+          updated++;
+        } else {
+          var rec = { id: newId(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), data: data };
+          cache[this.currentSection].push(rec);
+          added++;
+          if (updateExisting && norm(data.fullName)) existingByName[norm(data.fullName).toLowerCase()] = rec;
+        }
+        if (resultEl && (idx % 25 === 0 || idx === total - 1)) {
+          resultEl.textContent = 'جاري الاستيراد... ' + (idx + 1) + ' / ' + total;
+          await new Promise(function(r){ setTimeout(r, 0); });
+        }
+      }
+      if (resultEl) resultEl.textContent = 'جاري الحفظ...';
+      await Storage.save(cache);
+      var msg = '✅ تم الاستيراد: إضافة ' + added + ' سجل' + (updated ? ' | تحديث ' + updated + ' سجل' : '') + (skipped ? ' | تخطي ' + skipped + ' سطر' : '');
+      if (resultEl) resultEl.textContent = msg;
+      this.renderSection();
+      if (typeof this.updateCounts === 'function') this.updateCounts();
+      var fm = document.getElementById('folderManagerModal');
+      if (fm && fm.classList.contains('open')) this.renderFolderManager();
+      this.refreshBulkFolderSelect();
+      if (sel) { if (mode && mode !== '__column__') sel.value = mode; else if (sel.value === '__new__') sel.value = '__column__'; }
+    } catch (e) {
+      if (resultEl) resultEl.textContent = '❌ خطأ: ' + (e.message || e);
+      alert('خطأ أثناء الاستيراد: ' + (e.message || e));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'استيراد'; }
+    }
+  };
+})();
